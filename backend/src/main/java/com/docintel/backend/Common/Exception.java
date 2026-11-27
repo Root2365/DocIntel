@@ -11,6 +11,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import lombok.extern.slf4j.Slf4j;
 
 public class Exception {
 
@@ -44,6 +45,7 @@ public class Exception {
     ) {}
 
     @RestControllerAdvice
+    @Slf4j
     public static class GlobalExceptionHandler {
 
         @ExceptionHandler(AiServiceException.class)
@@ -141,6 +143,8 @@ public class Exception {
         @ExceptionHandler(java.lang.Exception.class)
         public ResponseEntity<ErrorResponse> handleGenericException(
                 java.lang.Exception ex) {
+
+            log.error("Unhandled request exception", ex);
 
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(new ErrorResponse(
