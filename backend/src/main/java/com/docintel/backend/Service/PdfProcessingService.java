@@ -10,6 +10,7 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ public class PdfProcessingService {
     private final VectorStore vectorStore;
 
     @Async("taskExecutor")
+    @Transactional
     public void processPdfAsync(Long documentId) {
 
         PdfDocument document = pdfRepository.findById(documentId)
@@ -42,9 +44,11 @@ public class PdfProcessingService {
             pdfRepository.save(document);
 
             List<PdfExtractorService.RawChunk> rawChunks =
-                    pdfExtractorService.extractAndChunk(
-                            Path.of(document.getStoragePath())
-                    );
+                    document.getFileData() != null
+                            ? pdfExtractorService.extractAndChunk(document.getFileData())
+                            : pdfExtractorService.extractAndChunk(
+                                    Path.of(document.getStoragePath())
+                            );
 
             List<DocumentChunk> chunks = new ArrayList<>();
 

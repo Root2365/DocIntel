@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
@@ -90,9 +91,10 @@ public class PdfService {
         Path destination =
                 UPLOAD_DIRECTORY.resolve(storedFileName);
 
-        try (InputStream input = file.getInputStream()) {
-
-            Files.copy(input, destination);
+        byte[] fileData;
+        try {
+            fileData = file.getBytes();
+            Files.write(destination, fileData);
 
         } catch (IOException ex) {
 
@@ -120,6 +122,7 @@ public class PdfService {
                 .status("PENDING")
                 .owner(owner)
                 .build();
+        document.setFileData(fileData);
 
         try {
 
@@ -192,8 +195,17 @@ public class PdfService {
         PdfDocument document =
                 getAccessibleDocument(documentId);
 
+        if (document.getFileData() != null) {
+            return new ByteArrayResource(document.getFileData());
+        }
+
+        Path filePath = getStoredFilePath(document);
+        if (!Files.isRegularFile(filePath)) {
+            throw new ResourceNotFoundException("PDF file not found.");
+        }
+
         return new FileSystemResource(
-                getStoredFilePath(document)
+                filePath
         );
     }
 
@@ -253,15 +265,6 @@ public class PdfService {
 
             throw new AccessDeniedException(
                     "You do not have permission to access this PDF document."
-            );
-        }
-
-        Path filePath = getStoredFilePath(document);
-
-        if (!Files.isRegularFile(filePath)) {
-
-            throw new ResourceNotFoundException(
-                    "PDF file not found on disk."
             );
         }
 

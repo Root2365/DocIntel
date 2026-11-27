@@ -17,21 +17,27 @@ public class BootstrapAdminRunner implements CommandLineRunner {
 
     private final UserRepository userRepository;
 
-    @Value("${docintel.admin.bootstrap-email:test@gmail.com}")
+    @Value("${admin.bootstrap.email:${ADMIN_BOOTSTRAP_EMAIL:}}")
     private String bootstrapAdminEmail;
 
     @Override
     public void run(String... args) {
-        userRepository.findByEmailIgnoreCase(bootstrapAdminEmail)
+        if (bootstrapAdminEmail == null || bootstrapAdminEmail.isBlank()) {
+            log.info("Bootstrap administrator email is not configured");
+            return;
+        }
+
+        String configuredEmail = bootstrapAdminEmail.trim();
+        userRepository.findByEmailIgnoreCase(configuredEmail)
                 .ifPresentOrElse(user -> {
                     if (user.getRole() != Role.ADMIN) {
                         user.setRole(Role.ADMIN);
                         userRepository.save(user);
-                        log.info("Granted bootstrap administrator role to {}", bootstrapAdminEmail);
+                        log.info("Granted bootstrap administrator role to {}", configuredEmail);
                     }
                 }, () -> log.warn(
                         "Bootstrap administrator {} is not registered yet; it will receive admin access when the account is registered",
-                        bootstrapAdminEmail
+                        configuredEmail
                 ));
     }
 }

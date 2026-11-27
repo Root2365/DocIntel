@@ -26,61 +26,58 @@ public class PdfExtractorService {
     public List<RawChunk> extractAndChunk(Path pdfPath)
             throws IOException {
 
+        try (PDDocument document = Loader.loadPDF(pdfPath.toFile())) {
+            return extractAndChunk(document);
+        }
+    }
+
+    public List<RawChunk> extractAndChunk(byte[] pdfBytes)
+            throws IOException {
+
+        try (PDDocument document = Loader.loadPDF(pdfBytes)) {
+            return extractAndChunk(document);
+        }
+    }
+
+    private List<RawChunk> extractAndChunk(PDDocument document)
+            throws IOException {
+
         List<RawChunk> chunks = new ArrayList<>();
+        PDFTextStripper stripper = new PDFTextStripper();
 
-        try (PDDocument document =
-                     Loader.loadPDF(pdfPath.toFile())) {
+        int globalChunkIndex = 0;
 
-            PDFTextStripper stripper = new PDFTextStripper();
+        for (int page = 1;
+             page <= document.getNumberOfPages();
+             page++) {
 
-            int globalChunkIndex = 0;
+            stripper.setStartPage(page);
+            stripper.setEndPage(page);
 
-            for (int page = 1;
-                 page <= document.getNumberOfPages();
-                 page++) {
+            String text = stripper.getText(document);
 
-                stripper.setStartPage(page);
-                stripper.setEndPage(page);
+            if (text == null || text.isBlank()) {
+                continue;
+            }
 
-                String text =
-                        stripper.getText(document);
+            text = text.trim();
 
-                if (text == null || text.isBlank()) {
-                    continue;
+            int start = 0;
+
+            while (start < text.length()) {
+
+                int end = Math.min(start + CHUNK_SIZE, text.length());
+                String chunk = text.substring(start, end).trim();
+
+                if (!chunk.isEmpty()) {
+                    chunks.add(new RawChunk(page, globalChunkIndex++, chunk));
                 }
 
-                text = text.trim();
-
-                int start = 0;
-
-                while (start < text.length()) {
-
-                    int end = Math.min(
-                            start + CHUNK_SIZE,
-                            text.length()
-                    );
-
-                    String chunk =
-                            text.substring(start, end)
-                                    .trim();
-
-                    if (!chunk.isEmpty()) {
-
-                        chunks.add(
-                                new RawChunk(
-                                        page,
-                                        globalChunkIndex++,
-                                        chunk
-                                )
-                        );
-                    }
-
-                    if (end >= text.length()) {
-                        break;
-                    }
-
-                    start = end - OVERLAP;
+                if (end >= text.length()) {
+                    break;
                 }
+
+                start = end - OVERLAP;
             }
         }
 

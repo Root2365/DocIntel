@@ -34,7 +34,7 @@ class AuthServiceTest {
         authService = new AuthService(userRepository, passwordEncoder, jwtService);
         ReflectionTestUtils.setField(
                 authService,
-                "bootstrapAdminEmail",
+                "adminBootstrapEmail",
                 "test@gmail.com"
         );
         when(jwtService.generateToken(any(User.class))).thenReturn("token");

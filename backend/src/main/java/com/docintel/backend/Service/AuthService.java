@@ -19,8 +19,8 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
-    @Value("${docintel.admin.bootstrap-email:test@gmail.com}")
-    private String bootstrapAdminEmail;
+    @Value("${admin.bootstrap.email:${ADMIN_BOOTSTRAP_EMAIL:}}")
+    private String adminBootstrapEmail;
 
     /**
      * Register a new user
@@ -86,7 +86,10 @@ public class AuthService {
     }
 
     private boolean isBootstrapAdminEmail(String email) {
-        return email != null && email.equalsIgnoreCase(bootstrapAdminEmail);
+        return adminBootstrapEmail != null
+                && !adminBootstrapEmail.isBlank()
+                && email != null
+                && adminBootstrapEmail.trim().equalsIgnoreCase(email.trim());
     }
 
 }

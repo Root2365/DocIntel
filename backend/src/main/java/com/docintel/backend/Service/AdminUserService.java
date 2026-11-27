@@ -23,7 +23,7 @@ public class AdminUserService {
 
     private final UserRepository userRepository;
 
-    @Value("${docintel.admin.bootstrap-email:test@gmail.com}")
+    @Value("${admin.bootstrap.email:${ADMIN_BOOTSTRAP_EMAIL:}}")
     private String bootstrapAdminEmail;
 
     @Transactional(readOnly = true)
@@ -80,6 +80,9 @@ public class AdminUserService {
     }
 
     private boolean isBootstrapAdmin(String email) {
-        return email.equalsIgnoreCase(bootstrapAdminEmail);
+        return bootstrapAdminEmail != null
+                && !bootstrapAdminEmail.isBlank()
+                && email != null
+                && email.trim().equalsIgnoreCase(bootstrapAdminEmail.trim());
     }
 }
