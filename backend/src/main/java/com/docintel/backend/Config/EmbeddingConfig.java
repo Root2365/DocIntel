@@ -11,23 +11,27 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import lombok.extern.slf4j.Slf4j;
 
 @Configuration
+@Slf4j
 public class EmbeddingConfig {
 
     @Bean
     @Primary
     public EmbeddingModel embeddingModel(
-            @Value("${docintel.ai.provider:OLLAMA}") String provider,
+            @Value("${docintel.ai.embedding-provider:GEMINI}") String provider,
             @Value("${gemini.api-key:}") String geminiApiKey,
             @Value("${spring.ai.ollama.base-url:http://localhost:11434}") String ollamaBaseUrl,
             @Value("${spring.ai.ollama.embedding.model:nomic-embed-text}") String ollamaEmbeddingModel
     ) {
         if ("GEMINI".equalsIgnoreCase(provider == null ? "" : provider.trim())) {
+            log.info("Using hosted Gemini embeddings");
             return new GeminiEmbeddingModel(geminiApiKey);
         }
 
         if ("OLLAMA".equalsIgnoreCase(provider == null ? "" : provider.trim())) {
+            log.info("Using Ollama embeddings at {}", ollamaBaseUrl);
             return OllamaEmbeddingModel.builder()
                     .ollamaApi(OllamaApi.builder().baseUrl(ollamaBaseUrl).build())
                     .options(OllamaEmbeddingOptions.builder()

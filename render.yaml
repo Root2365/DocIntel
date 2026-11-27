@@ -55,6 +55,8 @@ services:
         value: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
       - key: AI_PROVIDER
         value: GEMINI
+      - key: EMBEDDING_PROVIDER
+        value: GEMINI
 
       # ── Vector store dimensions ───────────────────────────────────────────
       - key: VECTOR_DIMENSIONS
