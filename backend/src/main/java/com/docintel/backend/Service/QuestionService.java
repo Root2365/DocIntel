@@ -38,7 +38,7 @@ public class QuestionService {
     private final ChatMessageRepository chatMessageRepository;
     private final VectorStore vectorStore;
     private final LlmService llmService;
-    private final ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public ChatSession createSession(User currentUser) {
         return createSession(currentUser, "New Chat");
