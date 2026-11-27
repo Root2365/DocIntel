@@ -1,5 +1,7 @@
 package com.docintel.backend.Service;
 
+import com.docintel.backend.Common.Exception.AiServiceException;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +32,7 @@ public class LlmService {
     @Value("${gemini.base-url:https://generativelanguage.googleapis.com/v1beta/openai/chat/completions}")
     private String geminiBaseUrl;
 
-    @Value("${gemini.model:gemini-2.0-flash}")
+    @Value("${gemini.model:gemini-3.5-flash}")
     private String geminiModel;
 
     @Value("${ollama.base-url:http://localhost:11434}")
@@ -75,14 +78,18 @@ public class LlmService {
         if ("gemini".equalsIgnoreCase(provider)) {
             if (geminiApiKey == null || geminiApiKey.isBlank()) {
                 log.error("AI provider [GEMINI] is selected but GEMINI_API_KEY is not configured");
-                return "The AI service is not configured. Set GEMINI_API_KEY on the backend and try again.";
+                throw new AiServiceException("Gemini API key is not configured.");
             }
 
             try {
                 return callGeminiOpenAI(prompt);
-            } catch (Exception ex) {
+            } catch (HttpStatusCodeException ex) {
+                log.error("AI provider [GEMINI] returned HTTP {}: {}",
+                        ex.getStatusCode(), ex.getResponseBodyAsString(), ex);
+                throw new AiServiceException("Gemini service request failed.", ex);
+            } catch (java.lang.Exception ex) {
                 log.error("AI provider [GEMINI] failed to generate answer: {}", ex.getMessage(), ex);
-                return "I'm sorry, the AI service is currently unavailable. Please try again later.";
+                throw new AiServiceException("Gemini service failed to generate an answer.", ex);
             }
         }
 
@@ -109,12 +116,12 @@ public class LlmService {
         message.put("role", "user");
         message.put("content", prompt);
 
-        String modelName = (geminiModel != null && !geminiModel.isBlank())
-                ? geminiModel.trim().toLowerCase()
-                : "gemini-2.0-flash";
+        String activeModel = (geminiModel != null && !geminiModel.isBlank())
+                ? geminiModel.toLowerCase().trim()
+                : "gemini-3.5-flash";
 
         Map<String, Object> request = new LinkedHashMap<>();
-        request.put("model", modelName);
+        request.put("model", activeModel);
         request.put("messages", List.of(message));
 
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(request, headers);

@@ -26,6 +26,16 @@ public class Exception {
         }
     }
 
+    public static class AiServiceException extends RuntimeException {
+        public AiServiceException(String message) {
+            super(message);
+        }
+
+        public AiServiceException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     public record ErrorResponse(
             boolean success,
             String message,
@@ -35,6 +45,19 @@ public class Exception {
 
     @RestControllerAdvice
     public static class GlobalExceptionHandler {
+
+        @ExceptionHandler(AiServiceException.class)
+        public ResponseEntity<ErrorResponse> handleAiServiceUnavailable(
+                AiServiceException ex) {
+
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(new ErrorResponse(
+                            false,
+                            "The AI service is currently unavailable. Please try again later.",
+                            LocalDateTime.now(),
+                            null
+                    ));
+        }
 
         @ExceptionHandler(ResourceNotFoundException.class)
         public ResponseEntity<ErrorResponse> handleResourceNotFound(
