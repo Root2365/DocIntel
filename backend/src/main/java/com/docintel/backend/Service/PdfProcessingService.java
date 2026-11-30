@@ -1,8 +1,10 @@
 package com.docintel.backend.Service;
 
 import com.docintel.backend.Entity.DocumentChunk;
+import com.docintel.backend.Entity.PdfData;
 import com.docintel.backend.Entity.PdfDocument;
 import com.docintel.backend.Repository.DocumentChunkRepository;
+import com.docintel.backend.Repository.PdfDataRepository;
 import com.docintel.backend.Repository.PdfRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -10,9 +12,6 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,12 +23,12 @@ import java.util.stream.Collectors;
 public class PdfProcessingService {
 
     private final PdfRepository pdfRepository;
+    private final PdfDataRepository pdfDataRepository;
     private final DocumentChunkRepository chunkRepository;
     private final PdfExtractorService pdfExtractorService;
     private final VectorStore vectorStore;
 
     @Async("taskExecutor")
-    @Transactional
     public void processPdfAsync(Long documentId) {
 
         PdfDocument document = pdfRepository.findById(documentId)
@@ -41,14 +40,21 @@ public class PdfProcessingService {
         try {
 
             document.setStatus("PROCESSING");
-            pdfRepository.save(document);
+            pdfRepository.saveAndFlush(document);
 
-            List<PdfExtractorService.RawChunk> rawChunks =
-                    document.getFileData() != null
-                            ? pdfExtractorService.extractAndChunk(document.getFileData())
-                            : pdfExtractorService.extractAndChunk(
-                                    Path.of(document.getStoragePath())
-                            );
+            PdfData pdfData = pdfDataRepository.findById(documentId)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "PDF data not found for document: " + documentId
+                    ));
+            byte[] pdfBytes = pdfData.getData();
+
+            List<PdfExtractorService.RawChunk> rawChunks;
+            try {
+                rawChunks = pdfExtractorService.extractAndChunk(pdfBytes);
+            } finally {
+                pdfBytes = null;
+                pdfData = null;
+            }
 
             List<DocumentChunk> chunks = new ArrayList<>();
 
@@ -83,7 +89,7 @@ public class PdfProcessingService {
             }
 
             document.setStatus("READY");
-            pdfRepository.save(document);
+            pdfRepository.saveAndFlush(document);
 
             log.info(
                     "Successfully processed document {} with {} chunks",
@@ -100,8 +106,7 @@ public class PdfProcessingService {
             );
 
             document.setStatus("FAILED");
-
-            pdfRepository.save(document);
+            pdfRepository.saveAndFlush(document);
         }
     }
 }

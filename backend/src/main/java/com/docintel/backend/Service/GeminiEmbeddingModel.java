@@ -3,7 +3,6 @@ package com.docintel.backend.Service;
 import com.docintel.backend.Common.Exception.AiServiceException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +24,8 @@ import org.springframework.web.client.RestTemplate;
 public class GeminiEmbeddingModel extends AbstractEmbeddingModel {
 
     private static final String EMBEDDINGS_URL =
-            "https://generativelanguage.googleapis.com/v1beta/openai/embeddings";
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+                    + "gemini-embedding-001:batchEmbedContents";
     private static final String MODEL = "gemini-embedding-001";
     private static final int DIMENSIONS = 768;
 
@@ -68,14 +68,23 @@ public class GeminiEmbeddingModel extends AbstractEmbeddingModel {
             throw new AiServiceException("Gemini API key is not configured.");
         }
 
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("model", MODEL);
-        payload.put("dimensions", DIMENSIONS);
-        payload.put("input", texts);
+        List<Map<String, Object>> requests = new ArrayList<>(texts.size());
+        for (String text : texts) {
+            Map<String, Object> content = Map.of(
+                    "parts", List.of(Map.of("text", text))
+            );
+            Map<String, Object> embedRequest = new LinkedHashMap<>();
+            embedRequest.put("model", "models/" + MODEL);
+            embedRequest.put("content", content);
+            embedRequest.put("outputDimensionality", DIMENSIONS);
+            requests.add(embedRequest);
+        }
+
+        Map<String, Object> payload = Map.of("requests", requests);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setBearerAuth(apiKey);
+        headers.set("x-goog-api-key", apiKey);
 
         JsonNode response;
         try {
@@ -93,18 +102,18 @@ public class GeminiEmbeddingModel extends AbstractEmbeddingModel {
             throw new AiServiceException("Gemini embeddings request failed.", ex);
         }
 
-        JsonNode data = response == null ? null : response.get("data");
-        if (data == null || !data.isArray() || data.size() != texts.size()) {
+        JsonNode embeddingsNode = response == null ? null : response.get("embeddings");
+        if (embeddingsNode == null || !embeddingsNode.isArray()
+                || embeddingsNode.size() != texts.size()) {
             throw new AiServiceException("Gemini returned an invalid embeddings response.");
         }
 
-        List<JsonNode> rows = StreamSupport.stream(data.spliterator(), false)
-                .sorted(Comparator.comparingInt(row -> row.path("index").asInt(Integer.MAX_VALUE)))
+        List<JsonNode> rows = StreamSupport.stream(embeddingsNode.spliterator(), false)
                 .toList();
         List<Embedding> embeddings = new ArrayList<>(rows.size());
 
         for (int position = 0; position < rows.size(); position++) {
-            JsonNode vectorNode = rows.get(position).get("embedding");
+            JsonNode vectorNode = rows.get(position).get("values");
             if (vectorNode == null || !vectorNode.isArray() || vectorNode.size() != DIMENSIONS) {
                 throw new AiServiceException("Gemini returned an embedding with an invalid dimension.");
             }
@@ -113,8 +122,7 @@ public class GeminiEmbeddingModel extends AbstractEmbeddingModel {
             for (int dimension = 0; dimension < DIMENSIONS; dimension++) {
                 vector[dimension] = vectorNode.get(dimension).floatValue();
             }
-            int index = rows.get(position).path("index").asInt(position);
-            embeddings.add(new Embedding(vector, index));
+            embeddings.add(new Embedding(vector, position));
         }
 
         return new EmbeddingResponse(embeddings);

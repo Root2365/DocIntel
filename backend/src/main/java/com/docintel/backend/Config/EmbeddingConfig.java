@@ -20,7 +20,7 @@ public class EmbeddingConfig {
     @Bean
     @Primary
     public EmbeddingModel embeddingModel(
-            @Value("${docintel.ai.embedding-provider:GEMINI}") String provider,
+            @Value("${docintel.ai.embedding-provider:OLLAMA}") String provider,
             @Value("${gemini.api-key:}") String geminiApiKey,
             @Value("${spring.ai.ollama.base-url:http://localhost:11434}") String ollamaBaseUrl,
             @Value("${spring.ai.ollama.embedding.model:nomic-embed-text}") String ollamaEmbeddingModel

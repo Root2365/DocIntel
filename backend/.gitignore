@@ -41,3 +41,4 @@ uploads/**
 ### Environment Files ###
 .env
 .env.local
+cp.txt

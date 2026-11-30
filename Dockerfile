@@ -29,10 +29,6 @@ RUN addgroup -S docintel && \
 
 WORKDIR /app
 
-# Uploads directory
-RUN mkdir -p /app/uploads && \
-    chown -R docintel:docintel /app
-
 # Copy jar from builder
 COPY --from=builder /app/target/*.jar app.jar
 RUN chown docintel:docintel app.jar

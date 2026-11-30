@@ -4,15 +4,11 @@ package com.docintel.backend.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
-import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -25,14 +21,15 @@ import org.springframework.web.multipart.MultipartFile;
 import com.docintel.backend.Common.Exception.BadRequestException;
 import com.docintel.backend.Common.Exception.ResourceNotFoundException;
 import com.docintel.backend.Dto.AdminPdfResponse;
+import com.docintel.backend.Entity.PdfData;
 import com.docintel.backend.Entity.PdfDocument;
 import com.docintel.backend.Entity.Role;
 import com.docintel.backend.Entity.User;
 import com.docintel.backend.Repository.DocumentChunkRepository;
+import com.docintel.backend.Repository.PdfDataRepository;
 import com.docintel.backend.Repository.PdfRepository;
 import com.docintel.backend.Repository.UserRepository;
 
-import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.vectorstore.VectorStore;
 
@@ -40,34 +37,16 @@ import org.springframework.ai.vectorstore.VectorStore;
 @RequiredArgsConstructor
 public class PdfService {
 
-    private static final Path UPLOAD_DIRECTORY =
-            Path.of("uploads").toAbsolutePath().normalize();
-
     private static final byte[] PDF_HEADER = {
             '%', 'P', 'D', 'F', '-'
     };
 
     private final PdfRepository pdfRepository;
+    private final PdfDataRepository pdfDataRepository;
     private final UserRepository userRepository;
     private final PdfProcessingService pdfProcessingService;
     private final DocumentChunkRepository documentChunkRepository;
     private final VectorStore vectorStore;
-
-    @PostConstruct
-    public void initializeUploadDirectory() {
-
-        try {
-
-            Files.createDirectories(UPLOAD_DIRECTORY);
-
-        } catch (IOException ex) {
-
-            throw new UncheckedIOException(
-                    "Could not create the uploads directory",
-                    ex
-            );
-        }
-    }
 
     @Transactional
     public PdfDocument upload(MultipartFile file) {
@@ -88,24 +67,12 @@ public class PdfService {
 
         String storedFileName = UUID.randomUUID() + ".pdf";
 
-        Path destination =
-                UPLOAD_DIRECTORY.resolve(storedFileName);
-
         byte[] fileData;
         try {
             fileData = file.getBytes();
-            Files.write(destination, fileData);
-
         } catch (IOException ex) {
-
-            try {
-                Files.deleteIfExists(destination);
-            } catch (IOException cleanupException) {
-                ex.addSuppressed(cleanupException);
-            }
-
             throw new UncheckedIOException(
-                    "Could not save the uploaded PDF",
+                    "Could not read the uploaded PDF",
                     ex
             );
         }
@@ -116,45 +83,29 @@ public class PdfService {
                                 ? storedFileName
                                 : file.getOriginalFilename()
                 )
-                .storagePath(destination.toString())
+                .storagePath("database:document/" + storedFileName)
                 .contentType("application/pdf")
-                .fileSize(file.getSize())
+                .fileSize((long) fileData.length)
                 .status("PENDING")
                 .owner(owner)
                 .build();
-        document.setFileData(fileData);
 
-        try {
+        PdfDocument saved = pdfRepository.saveAndFlush(document);
+        pdfDataRepository.saveAndFlush(new PdfData(saved.getId(), fileData));
 
-            PdfDocument saved =
-                    pdfRepository.save(document);
+        // Start PDF processing only after the database commits.
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
 
-            // Start PDF processing only after the database commits
-            TransactionSynchronizationManager.registerSynchronization(
-                    new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
 
-                        @Override
-                        public void afterCommit() {
-
-                            pdfProcessingService.processPdfAsync(
-                                    saved.getId()
-                            );
-                        }
+                        pdfProcessingService.processPdfAsync(saved.getId());
                     }
-            );
+                }
+        );
 
-            return saved;
-
-        } catch (RuntimeException ex) {
-
-            try {
-                Files.deleteIfExists(destination);
-            } catch (IOException cleanupException) {
-                ex.addSuppressed(cleanupException);
-            }
-
-            throw ex;
-        }
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -195,18 +146,10 @@ public class PdfService {
         PdfDocument document =
                 getAccessibleDocument(documentId);
 
-        if (document.getFileData() != null) {
-            return new ByteArrayResource(document.getFileData());
-        }
-
-        Path filePath = getStoredFilePath(document);
-        if (!Files.isRegularFile(filePath)) {
-            throw new ResourceNotFoundException("PDF file not found.");
-        }
-
-        return new FileSystemResource(
-                filePath
-        );
+        byte[] fileData = pdfDataRepository.findById(document.getId())
+                .map(PdfData::getData)
+                .orElseThrow(() -> new ResourceNotFoundException("PDF file not found."));
+        return new ByteArrayResource(fileData);
     }
 
     @Transactional
@@ -214,21 +157,6 @@ public class PdfService {
 
         PdfDocument document =
                 getAccessibleDocument(documentId);
-
-        Path filePath =
-                getStoredFilePath(document);
-
-        try {
-
-            Files.deleteIfExists(filePath);
-
-        } catch (IOException ex) {
-
-            throw new UncheckedIOException(
-                    "Could not delete the PDF file",
-                    ex
-            );
-        }
 
         List<String> vectorIds =
                 documentChunkRepository
@@ -243,6 +171,7 @@ public class PdfService {
 
         documentChunkRepository.deleteByDocument_Id(document.getId());
 
+        pdfDataRepository.deleteById(document.getId());
         pdfRepository.delete(document);
     }
 
@@ -269,25 +198,6 @@ public class PdfService {
         }
 
         return document;
-    }
-
-    private Path getStoredFilePath(
-            PdfDocument document
-    ) {
-
-        Path filePath = Path.of(
-                        document.getStoragePath())
-                .toAbsolutePath()
-                .normalize();
-
-        if (!filePath.startsWith(UPLOAD_DIRECTORY)) {
-
-            throw new ResourceNotFoundException(
-                    "PDF file not found."
-            );
-        }
-
-        return filePath;
     }
 
     private User getAuthenticatedUser() {
