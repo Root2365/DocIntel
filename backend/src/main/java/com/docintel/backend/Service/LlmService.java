@@ -35,6 +35,15 @@ public class LlmService {
     @Value("${gemini.model:gemini-3.5-flash}")
     private String geminiModel;
 
+    @Value("${groq.api-key:}")
+    private String groqApiKey;
+
+    @Value("${groq.model:llama-3.3-70b-versatile}")
+    private String groqModel;
+
+    @Value("${groq.base-url:https://api.groq.com/openai/v1/chat/completions}")
+    private String groqBaseUrl;
+
     @Value("${ollama.base-url:http://localhost:11434}")
     private String ollamaBaseUrl;
 
@@ -82,7 +91,14 @@ public class LlmService {
             }
 
             try {
-                return callGeminiOpenAI(prompt);
+                return callOpenAICompatible(
+                        geminiBaseUrl,
+                        geminiApiKey,
+                        geminiModel,
+                        "gemini-3.5-flash",
+                        "Gemini",
+                        prompt
+                );
             } catch (HttpStatusCodeException ex) {
                 log.error("AI provider [GEMINI] returned HTTP {}: {}",
                         ex.getStatusCode(), ex.getResponseBodyAsString(), ex);
@@ -90,6 +106,31 @@ public class LlmService {
             } catch (java.lang.Exception ex) {
                 log.error("AI provider [GEMINI] failed to generate answer: {}", ex.getMessage(), ex);
                 throw new AiServiceException("Gemini service failed to generate an answer.", ex);
+            }
+        }
+
+        if ("groq".equalsIgnoreCase(provider)) {
+            if (groqApiKey == null || groqApiKey.isBlank()) {
+                log.error("AI provider [GROQ] is selected but GROQ_API_KEY is not configured");
+                throw new AiServiceException("Groq API key is not configured.");
+            }
+
+            try {
+                return callOpenAICompatible(
+                        groqBaseUrl,
+                        groqApiKey,
+                        groqModel,
+                        "llama-3.3-70b-versatile",
+                        "Groq",
+                        prompt
+                );
+            } catch (HttpStatusCodeException ex) {
+                log.error("AI provider [GROQ] returned HTTP {}: {}",
+                        ex.getStatusCode(), ex.getResponseBodyAsString(), ex);
+                throw new AiServiceException("Groq service request failed.", ex);
+            } catch (java.lang.Exception ex) {
+                log.error("AI provider [GROQ] failed to generate answer: {}", ex.getMessage(), ex);
+                throw new AiServiceException("Groq service failed to generate an answer.", ex);
             }
         }
 
@@ -105,20 +146,27 @@ public class LlmService {
         }
     }
 
-    // --- Gemini via OpenAI-compatible endpoint ---
-    private String callGeminiOpenAI(String prompt) {
+    // --- OpenAI-compatible hosted chat endpoints (Gemini and Groq) ---
+    private String callOpenAICompatible(
+            String baseUrl,
+            String apiKey,
+            String model,
+            String defaultModel,
+            String providerName,
+            String prompt
+    ) {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setBearerAuth(geminiApiKey);
+        headers.setBearerAuth(apiKey);
 
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("role", "user");
         message.put("content", prompt);
 
-        String activeModel = (geminiModel != null && !geminiModel.isBlank())
-                ? geminiModel.toLowerCase().trim()
-                : "gemini-3.5-flash";
+        String activeModel = (model != null && !model.isBlank())
+                ? model.toLowerCase().trim()
+                : defaultModel;
 
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("model", activeModel);
@@ -128,23 +176,23 @@ public class LlmService {
 
         @SuppressWarnings("unchecked")
         Map<String, Object> response = restTemplate
-                .exchange(geminiBaseUrl, HttpMethod.POST, entity, Map.class)
+                .exchange(baseUrl, HttpMethod.POST, entity, Map.class)
                 .getBody();
 
         if (response == null) {
-            throw new RuntimeException("Empty response from Gemini OpenAI endpoint.");
+            throw new RuntimeException("Empty response from " + providerName + " chat endpoint.");
         }
 
         List<?> choices = (List<?>) response.get("choices");
         if (choices == null || choices.isEmpty()) {
-            throw new RuntimeException("No choices returned from Gemini OpenAI endpoint.");
+            throw new RuntimeException("No choices returned from " + providerName + " chat endpoint.");
         }
 
         Map<?, ?> choice  = (Map<?, ?>) choices.get(0);
         Map<?, ?> msgObj  = (Map<?, ?>) choice.get("message");
 
         if (msgObj == null || msgObj.get("content") == null) {
-            throw new RuntimeException("Missing message.content in Gemini response.");
+            throw new RuntimeException("Missing message.content in " + providerName + " response.");
         }
 
         return msgObj.get("content").toString().trim();
