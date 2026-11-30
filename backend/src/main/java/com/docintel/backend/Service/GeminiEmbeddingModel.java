@@ -1,7 +1,9 @@
 package com.docintel.backend.Service;
 
 import com.docintel.backend.Common.Exception.AiServiceException;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +33,7 @@ public class GeminiEmbeddingModel extends AbstractEmbeddingModel {
 
     private final String apiKey;
     private final RestTemplate restTemplate = new RestTemplate();
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public GeminiEmbeddingModel(String apiKey) {
         this.apiKey = apiKey;
@@ -86,12 +89,12 @@ public class GeminiEmbeddingModel extends AbstractEmbeddingModel {
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("x-goog-api-key", apiKey);
 
-        JsonNode response;
+        String rawResponse;
         try {
-            response = restTemplate.postForObject(
+            rawResponse = restTemplate.postForObject(
                     EMBEDDINGS_URL,
                     new HttpEntity<>(payload, headers),
-                    JsonNode.class
+                    String.class
             );
         } catch (HttpStatusCodeException ex) {
             log.error("Gemini embeddings returned HTTP {}: {}",
@@ -100,6 +103,15 @@ public class GeminiEmbeddingModel extends AbstractEmbeddingModel {
         } catch (RestClientException ex) {
             log.error("Gemini embeddings request failed: {}", ex.getMessage(), ex);
             throw new AiServiceException("Gemini embeddings request failed.", ex);
+        }
+
+        JsonNode response;
+        try {
+            response = objectMapper.readTree(rawResponse);
+        } catch (JsonProcessingException | IllegalArgumentException ex) {
+            throw new AiServiceException(
+                    "Gemini returned an invalid embeddings JSON response.", ex
+            );
         }
 
         JsonNode embeddingsNode = response == null ? null : response.get("embeddings");
