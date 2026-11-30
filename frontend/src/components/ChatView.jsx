@@ -45,9 +45,19 @@ export default function ChatView({
   // In-chat PDF upload states
   const [chatUploadTask, setChatUploadTask] = useState(null)
   const fileInputRef = useRef(null)
+  const uploadPollIntervalRef = useRef(null)
 
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (uploadPollIntervalRef.current) {
+        clearInterval(uploadPollIntervalRef.current)
+        uploadPollIntervalRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (session?.id) {
@@ -207,15 +217,39 @@ export default function ChatView({
         // Auto select this document for current chat
         setSelectedDocs((prev) => Array.from(new Set([...prev, uploadedDoc.id])))
 
-        // Poll until READY
+        // Poll until READY with safeguards against infinite runaway requests
+        if (uploadPollIntervalRef.current) {
+          clearInterval(uploadPollIntervalRef.current)
+          uploadPollIntervalRef.current = null
+        }
+
         let currentPct = 65
-        const poll = setInterval(async () => {
+        let consecutiveFailures = 0
+        const MAX_CONSECUTIVE_FAILURES = 5
+        const startTime = Date.now()
+        const MAX_POLL_DURATION_MS = 60000 // 60 seconds total timeout
+
+        uploadPollIntervalRef.current = setInterval(async () => {
+          // Check for total timeout
+          if (Date.now() - startTime > MAX_POLL_DURATION_MS) {
+            clearInterval(uploadPollIntervalRef.current)
+            uploadPollIntervalRef.current = null
+            setChatUploadTask((prev) =>
+              prev ? { ...prev, progress: 100, stage: 'error' } : null
+            )
+            toast.error('Document processing timed out. Please check document status later.')
+            return
+          }
+
           try {
             const check = await api.get(`/pdf/${uploadedDoc.id}`)
+            // Reset consecutive failures on successful response
+            consecutiveFailures = 0
             const status = check.data?.data?.status
 
             if (status === 'READY' || status === 'COMPLETED') {
-              clearInterval(poll)
+              clearInterval(uploadPollIntervalRef.current)
+              uploadPollIntervalRef.current = null
               setChatUploadTask((prev) =>
                 prev ? { ...prev, progress: 100, stage: 'completed' } : null
               )
@@ -223,7 +257,8 @@ export default function ChatView({
               if (loadDocuments) loadDocuments()
               setTimeout(() => setChatUploadTask(null), 3000)
             } else if (status === 'FAILED') {
-              clearInterval(poll)
+              clearInterval(uploadPollIntervalRef.current)
+              uploadPollIntervalRef.current = null
               setChatUploadTask((prev) =>
                 prev ? { ...prev, progress: 100, stage: 'error' } : null
               )
@@ -236,7 +271,15 @@ export default function ChatView({
               )
             }
           } catch {
-            // Keep polling
+            consecutiveFailures += 1
+            if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+              clearInterval(uploadPollIntervalRef.current)
+              uploadPollIntervalRef.current = null
+              setChatUploadTask((prev) =>
+                prev ? { ...prev, progress: 100, stage: 'error' } : null
+              )
+              toast.error('Server could not be reached or document status verification failed.')
+            }
           }
         }, 1500)
       }

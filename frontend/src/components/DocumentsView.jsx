@@ -28,6 +28,8 @@ export default function DocumentsView({
   const [uploadTask, setUploadTask] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
   const pollIntervalRef = useRef(null)
+  const uploadTaskPollIntervalRef = useRef(null)
+  const loadDocsFailuresRef = useRef(0)
 
   // Auto-poll document list if any document is currently in PENDING or PROCESSING state
   useEffect(() => {
@@ -36,8 +38,27 @@ export default function DocumentsView({
     )
 
     if (hasActiveJobs) {
-      pollIntervalRef.current = setInterval(() => {
-        loadDocuments()
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current)
+      }
+      loadDocsFailuresRef.current = 0
+
+      pollIntervalRef.current = setInterval(async () => {
+        try {
+          if (loadDocsFailuresRef.current >= 5) {
+            clearInterval(pollIntervalRef.current)
+            pollIntervalRef.current = null
+            return
+          }
+          await loadDocuments()
+          loadDocsFailuresRef.current = 0
+        } catch {
+          loadDocsFailuresRef.current += 1
+          if (loadDocsFailuresRef.current >= 5) {
+            clearInterval(pollIntervalRef.current)
+            pollIntervalRef.current = null
+          }
+        }
       }, 2500)
     } else {
       if (pollIntervalRef.current) {
@@ -53,17 +74,49 @@ export default function DocumentsView({
     }
   }, [documents, loadDocuments])
 
+  // Cleanup uploadTaskPollIntervalRef on unmount
+  useEffect(() => {
+    return () => {
+      if (uploadTaskPollIntervalRef.current) {
+        clearInterval(uploadTaskPollIntervalRef.current)
+        uploadTaskPollIntervalRef.current = null
+      }
+    }
+  }, [])
+
   // Polling helper for active upload task
   const pollProcessingStatus = async (documentId) => {
+    if (uploadTaskPollIntervalRef.current) {
+      clearInterval(uploadTaskPollIntervalRef.current)
+      uploadTaskPollIntervalRef.current = null
+    }
+
     let currentPct = 60
-    const interval = setInterval(async () => {
+    let consecutiveFailures = 0
+    const MAX_CONSECUTIVE_FAILURES = 5
+    const startTime = Date.now()
+    const MAX_POLL_DURATION_MS = 60000 // 60s timeout
+
+    uploadTaskPollIntervalRef.current = setInterval(async () => {
+      if (Date.now() - startTime > MAX_POLL_DURATION_MS) {
+        clearInterval(uploadTaskPollIntervalRef.current)
+        uploadTaskPollIntervalRef.current = null
+        setUploadTask((prev) =>
+          prev ? { ...prev, progress: 100, stage: 'error', status: 'FAILED' } : null
+        )
+        toast.error('Document processing timed out or server could not be reached.')
+        return
+      }
+
       try {
         const res = await api.get(`/pdf/${documentId}`)
+        consecutiveFailures = 0
         const doc = res.data?.data
         const status = doc?.status
 
         if (status === 'READY' || status === 'COMPLETED') {
-          clearInterval(interval)
+          clearInterval(uploadTaskPollIntervalRef.current)
+          uploadTaskPollIntervalRef.current = null
           setUploadTask((prev) =>
             prev ? { ...prev, progress: 100, stage: 'completed', status: 'READY' } : null
           )
@@ -73,7 +126,8 @@ export default function DocumentsView({
             setUploadTask(null)
           }, 3500)
         } else if (status === 'FAILED') {
-          clearInterval(interval)
+          clearInterval(uploadTaskPollIntervalRef.current)
+          uploadTaskPollIntervalRef.current = null
           setUploadTask((prev) =>
             prev ? { ...prev, progress: 100, stage: 'error', status: 'FAILED' } : null
           )
@@ -87,7 +141,15 @@ export default function DocumentsView({
           )
         }
       } catch {
-        // Continue polling if transient error
+        consecutiveFailures += 1
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+          clearInterval(uploadTaskPollIntervalRef.current)
+          uploadTaskPollIntervalRef.current = null
+          setUploadTask((prev) =>
+            prev ? { ...prev, progress: 100, stage: 'error', status: 'FAILED' } : null
+          )
+          toast.error('Document status verification failed. Unable to reach server.')
+        }
       }
     }, 1500)
   }
