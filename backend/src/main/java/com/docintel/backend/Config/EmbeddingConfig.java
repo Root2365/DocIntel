@@ -1,5 +1,6 @@
 package com.docintel.backend.Config;
 
+import com.docintel.backend.Service.CloudflareEmbeddingModel;
 import com.docintel.backend.Service.GeminiEmbeddingModel;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -22,12 +23,23 @@ public class EmbeddingConfig {
     public EmbeddingModel embeddingModel(
             @Value("${docintel.ai.embedding-provider:OLLAMA}") String provider,
             @Value("${gemini.api-key:}") String geminiApiKey,
+            @Value("${cloudflare.account-id:}") String cloudflareAccountId,
+            @Value("${cloudflare.api-token:}") String cloudflareApiToken,
+            @Value("${cloudflare.embedding-model:@cf/baai/bge-base-en-v1.5}")
+            String cloudflareEmbeddingModel,
             @Value("${spring.ai.ollama.base-url:http://localhost:11434}") String ollamaBaseUrl,
             @Value("${spring.ai.ollama.embedding.model:nomic-embed-text}") String ollamaEmbeddingModel
     ) {
         if ("GEMINI".equalsIgnoreCase(provider == null ? "" : provider.trim())) {
             log.info("Using hosted Gemini embeddings");
             return new GeminiEmbeddingModel(geminiApiKey);
+        }
+
+        if ("CLOUDFLARE".equalsIgnoreCase(provider == null ? "" : provider.trim())) {
+            log.info("Using Cloudflare Workers AI embeddings");
+            return new CloudflareEmbeddingModel(
+                    cloudflareAccountId, cloudflareApiToken, cloudflareEmbeddingModel
+            );
         }
 
         if ("OLLAMA".equalsIgnoreCase(provider == null ? "" : provider.trim())) {
