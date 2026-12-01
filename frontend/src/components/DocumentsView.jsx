@@ -30,20 +30,49 @@ export default function DocumentsView({
   const pollIntervalRef = useRef(null)
   const uploadTaskPollIntervalRef = useRef(null)
   const loadDocsFailuresRef = useRef(0)
+  const activeStatusPollStartedAtRef = useRef(new Map())
 
-  // Auto-poll document list if any document is currently in PENDING or PROCESSING state
+  // Keep status refreshes bounded per document so stale jobs do not poll forever.
   useEffect(() => {
-    const hasActiveJobs = documents.some(
-      (d) => d.status === 'PENDING' || d.status === 'PROCESSING'
+    const activeDocumentIds = new Set(
+      documents
+        .filter((d) => d.status === 'PENDING' || d.status === 'PROCESSING')
+        .map((d) => d.id)
     )
 
-    if (hasActiveJobs) {
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current)
+    for (const id of activeStatusPollStartedAtRef.current.keys()) {
+      if (!activeDocumentIds.has(id)) {
+        activeStatusPollStartedAtRef.current.delete(id)
       }
+    }
+    for (const id of activeDocumentIds) {
+      if (!activeStatusPollStartedAtRef.current.has(id)) {
+        activeStatusPollStartedAtRef.current.set(id, Date.now())
+      }
+    }
+
+    const hasPollableDocuments = () =>
+      [...activeStatusPollStartedAtRef.current.values()].some(
+        (startedAt) => startedAt !== null
+      )
+
+    if (hasPollableDocuments()) {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current)
       loadDocsFailuresRef.current = 0
 
       pollIntervalRef.current = setInterval(async () => {
+        const now = Date.now()
+        for (const [id, startedAt] of activeStatusPollStartedAtRef.current) {
+          if (startedAt !== null && now - startedAt >= 300000) {
+            activeStatusPollStartedAtRef.current.set(id, null)
+          }
+        }
+        if (!hasPollableDocuments()) {
+          clearInterval(pollIntervalRef.current)
+          pollIntervalRef.current = null
+          return
+        }
+
         try {
           if (loadDocsFailuresRef.current >= 5) {
             clearInterval(pollIntervalRef.current)
@@ -129,6 +158,7 @@ export default function DocumentsView({
         } else if (status === 'FAILED') {
           clearInterval(uploadTaskPollIntervalRef.current)
           uploadTaskPollIntervalRef.current = null
+          activeStatusPollStartedAtRef.current.set(documentId, null)
           setUploadTask((prev) =>
             prev ? { ...prev, progress: 100, stage: 'error', status: 'FAILED' } : null
           )
@@ -146,6 +176,7 @@ export default function DocumentsView({
         if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
           clearInterval(uploadTaskPollIntervalRef.current)
           uploadTaskPollIntervalRef.current = null
+          activeStatusPollStartedAtRef.current.set(documentId, null)
           setUploadTask((prev) =>
             prev ? { ...prev, progress: 100, stage: 'error', status: 'FAILED' } : null
           )
@@ -220,12 +251,31 @@ export default function DocumentsView({
   )
 
   const handleDelete = async (id) => {
+    if (String(uploadTask?.docId) === String(id)) {
+      if (uploadTaskPollIntervalRef.current) {
+        clearInterval(uploadTaskPollIntervalRef.current)
+        uploadTaskPollIntervalRef.current = null
+      }
+      setUploadTask(null)
+    }
+    activeStatusPollStartedAtRef.current.delete(id)
+    if (![...activeStatusPollStartedAtRef.current.values()].some((startedAt) => startedAt !== null)) {
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current)
+        pollIntervalRef.current = null
+      }
+    }
+
     setDeletingId(id)
     try {
       await api.delete(`/pdf/${id}`)
+      window.dispatchEvent(new CustomEvent('docintel:pdf-deleted', {
+        detail: { documentId: id },
+      }))
       toast.success('Document deleted')
       loadDocuments()
     } catch (err) {
+      loadDocuments()
       toast.error(err.response?.data?.message || 'Delete failed')
     } finally {
       setDeletingId(null)

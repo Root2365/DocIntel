@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -15,6 +16,7 @@ public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, Lo
     List<DocumentChunk> findByDocument_IdOrderByChunkIndexAsc(Long documentId);
 
     @Modifying(flushAutomatically = true)
+    @Transactional
     @Query("delete from DocumentChunk chunk where chunk.document.id = :documentId")
     int deleteByDocument_Id(@Param("documentId") Long documentId);
 

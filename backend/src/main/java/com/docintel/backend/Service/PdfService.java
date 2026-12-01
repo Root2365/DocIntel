@@ -25,13 +25,11 @@ import com.docintel.backend.Entity.PdfData;
 import com.docintel.backend.Entity.PdfDocument;
 import com.docintel.backend.Entity.Role;
 import com.docintel.backend.Entity.User;
-import com.docintel.backend.Repository.DocumentChunkRepository;
 import com.docintel.backend.Repository.PdfDataRepository;
 import com.docintel.backend.Repository.PdfRepository;
 import com.docintel.backend.Repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.vectorstore.VectorStore;
 
 @Service
 @RequiredArgsConstructor
@@ -45,8 +43,6 @@ public class PdfService {
     private final PdfDataRepository pdfDataRepository;
     private final UserRepository userRepository;
     private final PdfProcessingService pdfProcessingService;
-    private final DocumentChunkRepository documentChunkRepository;
-    private final VectorStore vectorStore;
 
     @Transactional
     public PdfDocument upload(MultipartFile file) {
@@ -158,21 +154,19 @@ public class PdfService {
         PdfDocument document =
                 getAccessibleDocument(documentId);
 
-        List<String> vectorIds =
-                documentChunkRepository
-                        .findByDocument_IdOrderByChunkIndexAsc(document.getId())
-                        .stream()
-                        .map(chunk -> VectorStoreDocumentId.fromChunkId(chunk.getId()))
-                        .toList();
-
-        if (!vectorIds.isEmpty()) {
-            vectorStore.delete(vectorIds);
-        }
-
-        documentChunkRepository.deleteByDocument_Id(document.getId());
+        pdfProcessingService.cancelAndCleanup(document.getId());
 
         pdfDataRepository.deleteById(document.getId());
         pdfRepository.delete(document);
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        pdfProcessingService.completeDeletion(document.getId());
+                    }
+                }
+        );
     }
 
     private PdfDocument getAccessibleDocument(

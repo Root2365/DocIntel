@@ -60,6 +60,24 @@ export default function ChatView({
   }, [])
 
   useEffect(() => {
+    const handlePdfDeleted = (event) => {
+      if (String(event.detail?.documentId) !== String(chatUploadTask?.docId)) return
+
+      if (uploadPollIntervalRef.current) {
+        clearInterval(uploadPollIntervalRef.current)
+        uploadPollIntervalRef.current = null
+      }
+      setChatUploadTask(null)
+      setSelectedDocs((prev) =>
+        prev.filter((documentId) => String(documentId) !== String(event.detail.documentId))
+      )
+    }
+
+    window.addEventListener('docintel:pdf-deleted', handlePdfDeleted)
+    return () => window.removeEventListener('docintel:pdf-deleted', handlePdfDeleted)
+  }, [chatUploadTask?.docId, setSelectedDocs])
+
+  useEffect(() => {
     if (session?.id) {
       loadMessages(session.id)
       setTitleInput(session.title || 'New Chat')
