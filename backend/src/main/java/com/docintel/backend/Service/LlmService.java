@@ -38,7 +38,7 @@ public class LlmService {
     @Value("${groq.api-key:}")
     private String groqApiKey;
 
-    @Value("${groq.model:llama-3.3-70b-versatile}")
+    @Value("${groq.model:openai/gpt-oss-120b}")
     private String groqModel;
 
     @Value("${groq.base-url:https://api.groq.com/openai/v1/chat/completions}")
@@ -120,7 +120,7 @@ public class LlmService {
                         groqBaseUrl,
                         groqApiKey,
                         groqModel,
-                        "llama-3.3-70b-versatile",
+                        "openai/gpt-oss-120b",
                         "Groq",
                         prompt
                 );

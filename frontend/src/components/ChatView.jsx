@@ -227,17 +227,18 @@ export default function ChatView({
         let consecutiveFailures = 0
         const MAX_CONSECUTIVE_FAILURES = 5
         const startTime = Date.now()
-        const MAX_POLL_DURATION_MS = 60000 // 60 seconds total timeout
+        const MAX_POLL_DURATION_MS = 300000 // 5 minutes total timeout
 
         uploadPollIntervalRef.current = setInterval(async () => {
           // Check for total timeout
           if (Date.now() - startTime > MAX_POLL_DURATION_MS) {
             clearInterval(uploadPollIntervalRef.current)
             uploadPollIntervalRef.current = null
-            setChatUploadTask((prev) =>
-              prev ? { ...prev, progress: 100, stage: 'error' } : null
-            )
-            toast.error('Document processing timed out. Please check document status later.')
+            setChatUploadTask(null)
+            if (loadDocuments) loadDocuments()
+            toast('Document is still processing in the background. Check back shortly.', {
+              icon: 'ℹ️',
+            })
             return
           }
 
@@ -281,7 +282,7 @@ export default function ChatView({
               toast.error('Server could not be reached or document status verification failed.')
             }
           }
-        }, 1500)
+        }, 2500)
       }
     } catch (err) {
       setChatUploadTask((prev) =>

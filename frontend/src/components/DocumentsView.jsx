@@ -95,16 +95,17 @@ export default function DocumentsView({
     let consecutiveFailures = 0
     const MAX_CONSECUTIVE_FAILURES = 5
     const startTime = Date.now()
-    const MAX_POLL_DURATION_MS = 60000 // 60s timeout
+    const MAX_POLL_DURATION_MS = 300000 // 5 minutes timeout
 
     uploadTaskPollIntervalRef.current = setInterval(async () => {
       if (Date.now() - startTime > MAX_POLL_DURATION_MS) {
         clearInterval(uploadTaskPollIntervalRef.current)
         uploadTaskPollIntervalRef.current = null
-        setUploadTask((prev) =>
-          prev ? { ...prev, progress: 100, stage: 'error', status: 'FAILED' } : null
-        )
-        toast.error('Document processing timed out or server could not be reached.')
+        setUploadTask(null)
+        loadDocuments()
+        toast('Document is still processing in the background. Check back shortly.', {
+          icon: 'ℹ️',
+        })
         return
       }
 
@@ -151,7 +152,7 @@ export default function DocumentsView({
           toast.error('Document status verification failed. Unable to reach server.')
         }
       }
-    }, 1500)
+    }, 2500)
   }
 
   const onDrop = useCallback(
