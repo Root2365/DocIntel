@@ -40,8 +40,8 @@ EXPOSE 4000
 # JVM tuned for containers
 ENTRYPOINT ["java", \
     "-XX:+UseContainerSupport", \
-    "-XX:MaxRAMPercentage=75.0", \
-    "-XX:InitialRAMPercentage=50.0", \
+    "-XX:MaxRAMPercentage=50.0", \
+    "-XX:InitialRAMPercentage=25.0", \
     "-XX:+ExitOnOutOfMemoryError", \
     "-jar", \
     "app.jar"]

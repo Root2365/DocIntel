@@ -1,2 +1,4 @@
 /cp.txt
 /backend/cp.txt
+.env
+backend/.env

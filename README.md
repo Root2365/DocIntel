@@ -1,6 +1,6 @@
 # DocIntel AI
 
-> **High-Performance Document Intelligence & Retrieval-Augmented Generation (RAG) Platform** with Verified Page-Level Citations, Dual AI Model Support (Google Gemini 2.0 Flash & Local Ollama), and PostgreSQL pgvector Storage.
+> **High-Performance Document Intelligence & Retrieval-Augmented Generation (RAG) Platform** with Verified Page-Level Citations, local Ollama support, hosted Groq/Gemini chat fallback, and PostgreSQL pgvector Storage.
 
 ---
 
@@ -33,8 +33,8 @@ Unlike generic LLM wrappers, **every claim returned by DocIntel AI includes page
 
 - **🎯 Exact Page-Level Citations**: Interactive citation cards provide verifiable audit trails directly pointing to document pages.
 - **⚡ 768-Dimensional Vector Search**: Embeddings stored in PostgreSQL using `pgvector` with a strict `0.5` similarity threshold filtering.
-- **🔄 Dual AI Provider Engine**:
-  - **Google Gemini 2.0 Flash** (via OpenAI-compatible endpoint schema) for instant cloud inference.
+- **🔄 AI Provider Engine**:
+  - **Groq** (`openai/gpt-oss-120b` with `llama-3.1-8b-instant` model fallback) and optional Gemini cross-provider fallback.
   - **Ollama** (`llama3.2` & `nomic-embed-text`) for air-gapped, zero-data-leakage local execution.
 - **📊 Real-Time Upload & Processing Progress Bar**: Granular percentage bar tracking byte upload stream and async vector chunk indexing.
 - **🛡️ Enterprise Security**: Stateless JWT authentication, BCrypt password hashing, and user-isolated document access controls.
@@ -84,16 +84,14 @@ Unlike generic LLM wrappers, **every claim returned by DocIntel AI includes page
 DocIntel AI/
 ├── backend/
 │   ├── src/main/java/com/docintel/backend/
-│   │   ├── Common/              # API Response wrappers & Global Exception Handlers
-│   │   ├── Config/              # SecurityConfig, JwtService, JwtFilter, AsyncConfig
-│   │   ├── Controller/          # AuthController, PdfController, ChatController
-│   │   ├── Dto/                 # Request/Response records & DTOs
-│   │   ├── Entity/              # User, PdfDocument, DocumentChunk, ChatSession, ChatMessage
-│   │   ├── Repository/          # Spring Data JPA repositories
-│   │   └── Service/             # AuthService, PdfService, PdfProcessingService, LlmService, QuestionService
+│   │   ├── common/              # API response wrappers and exception handlers
+│   │   ├── config/              # SecurityConfig, JwtService, JwtFilter, AsyncConfig
+│   │   ├── controller/          # AuthController, PdfController, ChatController
+│   │   ├── dto/                 # Request/Response records and DTOs
+│   │   ├── entity/              # User, PdfDocument, DocumentChunk, ChatSession, ChatMessage
+│   │   ├── repository/          # Spring Data JPA repositories
+│   │   └── service/             # AuthService, PdfService, PdfProcessingService, LlmService, QuestionService
 │   ├── src/main/resources/      # application.properties
-│   ├── Dockerfile               # Backend container recipe
-│   ├── docker-compose.yml       # Local PostgreSQL + PGVector + Backend compose
 │   └── pom.xml                  # Maven dependencies & build plugins
 ├── frontend/
 │   ├── src/
@@ -107,6 +105,7 @@ DocIntel AI/
 │   ├── package.json
 │   └── vite.config.js           # Vite dev proxy configuration
 ├── Dockerfile                   # Repo-root Dockerfile for cloud deploy (Render)
+├── docker-compose.yml           # Local backend container configuration
 ├── render.yaml                  # Infrastructure-as-code for Render deployment
 └── README.md                    # Project documentation
 ```
@@ -129,25 +128,14 @@ CREATE EXTENSION IF NOT EXISTS vector;
 ```
 
 ### 2. Backend Setup
-1. Navigate to the `backend` directory:
+1. From the repository root, copy `.env.example` to `.env`. Set a unique secret of at least 32 UTF-8 bytes for `JWT_SECRET`; local chat and embeddings default to Ollama. The root `.env` is imported when the backend starts from `backend/`.
+   ```bash
+   cp .env.example .env
+   ```
+2. Navigate to the `backend` directory and run the Spring Boot application:
    ```bash
    cd backend
-   ```
-2. Configure your `.env` or set environment variables:
-   ```env
-   DB_HOST=localhost
-   DB_PORT=5432
-   DB_NAME=docintel
-   DB_USERNAME=postgres
-   DB_PASSWORD=password
-   JWT_SECRET=yourSuperSecretJwtKeyWithAtLeast32CharactersLong2026
-   GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL=gemini-2.0-flash
-   AI_PROVIDER=GEMINI
-   ```
-3. Run the Spring Boot application:
-   ```bash
-   ./mvnw spring-boot:run
+   .\mvnw.cmd spring-boot:run
    ```
    The backend will start on **`http://localhost:4000`**.
 
@@ -170,15 +158,14 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 ## Running with Docker & Docker Compose
 
-To start both PostgreSQL with `pgvector` and the Spring Boot backend with a single command:
+Start the backend container from the repository root. PostgreSQL with `pgvector` must be available separately; Compose defaults to connecting to a database on the host machine.
 
 ```bash
-cd backend
-docker compose up -d --build
+docker compose up --build
 ```
 
-- PostgreSQL container: `localhost:5432`
-- DocIntel Backend container: `localhost:4000`
+- Backend container: `localhost:4000`
+- Compose builds using the repository-root `Dockerfile` and passes root `.env` values into the container.
 
 ---
 
@@ -189,13 +176,14 @@ This repository includes a preconfigured **`render.yaml`** blueprint:
 1. Push your code to GitHub.
 2. In the [Render Dashboard](https://dashboard.render.com), select **New +** → **Blueprint**.
 3. Select your repository. Render will automatically configure:
-   - **`docintel-backend`**: Docker Web Service running Spring Boot on port 4000 with a 1GB persistent disk for uploads.
-   - **`docintel-frontend`**: Static Web Site running the Vite production build.
+   - **`docintel-backend`**: Docker Web Service running Spring Boot on port 4000.
    - **`docintel-db`**: Managed PostgreSQL database with `pgvector`.
-4. Add your secrets in the backend service Environment settings:
+4. Configure the external frontend URL in `CORS_ALLOWED_ORIGINS` and add these backend secrets in Render:
    - `JWT_SECRET`
-   - `GEMINI_API_KEY`
-   - `ADMIN_BOOTSTRAP_EMAIL` (defaults to `test@gmail.com`)
+   - `GROQ_API_KEY` (primary hosted chat)
+   - `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (hosted embeddings)
+   - `GEMINI_API_KEY` (optional cross-provider chat fallback)
+   - `ADMIN_BOOTSTRAP_EMAIL` (optional bootstrap administrator)
 5. Register the bootstrap email if it does not already have an account. It receives administrator access during registration; if the account already exists, signing in promotes it. Sign out and back in to refresh the token and show the admin controls.
 6. Enable `pgvector` in the Render PostgreSQL database shell:
    ```sql
@@ -219,6 +207,7 @@ This repository includes a preconfigured **`render.yaml`** blueprint:
 |---|---|---|
 | `GET` | `/api/admin/users` | List users and their roles (passwords are never returned) |
 | `PATCH` | `/api/admin/users/{userId}/role` | Set a user's role with `{ "role": "ADMIN" }` or `{ "role": "USER" }` |
+| `DELETE` | `/api/admin/users/{userId}` | Delete a user, their owned PDFs, vectors, chunks, chat sessions, and messages (self/bootstrap deletion is blocked) |
 
 ### 📄 PDF Document Management (`/api/pdf`)
 *(Requires `Authorization: Bearer <token>`)*
@@ -260,13 +249,21 @@ This repository includes a preconfigured **`render.yaml`** blueprint:
 | `DB_NAME` | `docintel` | Database name |
 | `DB_USERNAME` | `postgres` | Database username |
 | `DB_PASSWORD` | `password` | Database password |
-| `JWT_SECRET` | *(required)* | Secret HMAC key for signing JWT tokens |
-| `ADMIN_BOOTSTRAP_EMAIL` | `test@gmail.com` | Account granted administrator access at registration or sign-in; cannot be demoted |
-| `AI_PROVIDER` | `GEMINI` | Choice of `GEMINI` or `OLLAMA` |
-| `GEMINI_API_KEY` | *(empty)* | Google AI Studio Gemini API Key |
-| `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model name |
+| `JWT_SECRET` | *(required)* | Non-blank secret HMAC key of at least 32 UTF-8 bytes |
+| `ADMIN_BOOTSTRAP_EMAIL` | *(empty)* | Account granted administrator access at registration or sign-in; protected from deletion/demotion |
+| `AI_PROVIDER` | `OLLAMA` | Primary chat provider: `OLLAMA`, `GROQ`, or `GEMINI` |
+| `GROQ_API_KEY` | *(empty)* | Required when Groq is selected; hosted deployments use Groq |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Primary Groq model |
+| `GROQ_FALLBACK_MODEL` | `llama-3.1-8b-instant` | Groq model used after transient primary-model failures |
+| `GEMINI_API_KEY` | *(empty)* | Optional Gemini chat fallback; required when Gemini chat or embeddings are selected |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini chat model |
+| `EMBEDDING_PROVIDER` | `OLLAMA` | Embedding provider: `OLLAMA`, `CLOUDFLARE`, or `GEMINI` |
+| `CLOUDFLARE_ACCOUNT_ID` | *(empty)* | Required when Cloudflare embeddings are selected |
+| `CLOUDFLARE_API_TOKEN` | *(empty)* | Required when Cloudflare embeddings are selected |
+| `CLOUDFLARE_EMBEDDING_MODEL` | `@cf/baai/bge-base-en-v1.5` | Cloudflare embedding model (768 dimensions) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama service URL |
-| `VECTOR_DIMENSIONS`| `768` | Pgvector embedding dimensions |
+| `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Local Ollama embedding model (768 dimensions) |
+| `VECTOR_DIMENSIONS`| `768` | Fixed pgvector dimension; startup fails for any other value |
 | `CORS_ALLOWED_ORIGINS`| `http://localhost:5173,http://127.0.0.1:5173` | Allowed frontend origins |
 
 ---

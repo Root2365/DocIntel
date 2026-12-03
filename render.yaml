@@ -5,7 +5,7 @@
 #   1. Push this file to your repo root.
 #   2. In Render dashboard → New → Blueprint → connect your repo.
 #   3. Set the secret env vars listed below in Render's Environment tab:
-#      JWT_SECRET, GEMINI_API_KEY, DB_PASSWORD (if overriding)
+#      JWT_SECRET, GROQ_API_KEY, DB_PASSWORD (if overriding)
 
 services:
   # ── Backend (Spring Boot via Docker) ───────────────────────────────────────
@@ -46,15 +46,23 @@ services:
       - key: ADMIN_BOOTSTRAP_EMAIL
         sync: false           # set manually to the account allowed to bootstrap as admin
 
-      # ── Gemini AI ────────────────────────────────────────────────────────
-      - key: GEMINI_API_KEY
+      # ── Hosted chat ──────────────────────────────────────────────────────
+      - key: GROQ_API_KEY
         sync: false           # set manually in Render dashboard (secret)
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_FALLBACK_MODEL
+        value: llama-3.1-8b-instant
+      - key: GROQ_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: GEMINI_API_KEY
+        sync: false           # optional cross-provider fallback
       - key: GEMINI_MODEL
-        value: gemini-3.5-flash
+        value: gemini-2.5-flash
       - key: GEMINI_BASE_URL
-        value: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+        value: https://generativelanguage.googleapis.com/v1beta/openai
       - key: AI_PROVIDER
-        value: GEMINI
+        value: GROQ
       - key: EMBEDDING_PROVIDER
         value: CLOUDFLARE
       - key: CLOUDFLARE_ACCOUNT_ID
@@ -74,27 +82,9 @@ services:
 
       # ── Ollama (not used on Render; Cloudflare embeddings are used) ──────
       - key: OLLAMA_BASE_URL
-        value: http://localhost:11434   # unused when AI_PROVIDER=GEMINI
+        value: http://localhost:11434   # unused when AI_PROVIDER=GROQ
 
     healthCheckPath: /actuator/health
-
-  # ── Static Frontend (Vite build) ───────────────────────────────────────────
-  - type: web
-    name: docintel-frontend
-    runtime: static
-    buildCommand: npm install && npm run build
-    staticPublishPath: ./frontend/dist
-    rootDir: frontend
-    region: singapore
-
-    envVars:
-      - key: VITE_API_URL
-        value: https://docintel-backend.onrender.com/api
-
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html       # SPA fallback for React Router
 
 # ── Managed PostgreSQL with pgvector ───────────────────────────────────────
 databases:

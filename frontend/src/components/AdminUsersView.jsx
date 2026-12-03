@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ShieldCheck, Users, RefreshCw, Shield, UserRound, FileText, Download } from 'lucide-react'
+import { ShieldCheck, Users, RefreshCw, Shield, UserRound, FileText, Download, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '../context/AuthContext'
 import api from '../lib/api'
@@ -10,10 +10,12 @@ export default function AdminUsersView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [updatingId, setUpdatingId] = useState(null)
+  const [deletingUserId, setDeletingUserId] = useState(null)
   const [documents, setDocuments] = useState([])
   const [documentsLoading, setDocumentsLoading] = useState(true)
   const [documentsError, setDocumentsError] = useState('')
   const [downloadingId, setDownloadingId] = useState(null)
+  const [deletingDocumentId, setDeletingDocumentId] = useState(null)
 
   const loadUsers = useCallback(async () => {
     setLoading(true)
@@ -59,6 +61,36 @@ export default function AdminUsersView() {
       setDocumentsError(requestError.response?.data?.message || 'Unable to load documents.')
     } finally {
       setDocumentsLoading(false)
+    }
+  }
+
+  const deleteUser = async (target) => {
+    if (!window.confirm(`Permanently delete ${target.email}, including their chat history and uploaded PDFs?`)) return
+
+    setDeletingUserId(target.id)
+    try {
+      await api.delete(`/admin/users/${target.id}`)
+      toast.success(`Deleted ${target.email}`)
+      await Promise.all([loadUsers(), loadDocuments()])
+    } catch (requestError) {
+      toast.error(requestError.response?.data?.message || 'Unable to delete user.')
+    } finally {
+      setDeletingUserId(null)
+    }
+  }
+
+  const deleteDocument = async (item) => {
+    if (!window.confirm(`Permanently delete ${item.fileName}? Its indexed chunks will also be removed.`)) return
+
+    setDeletingDocumentId(item.id)
+    try {
+      await api.delete(`/pdf/${item.id}`)
+      toast.success(`Deleted ${item.fileName}`)
+      await Promise.all([loadUsers(), loadDocuments()])
+    } catch (requestError) {
+      toast.error(requestError.response?.data?.message || 'Unable to delete PDF.')
+    } finally {
+      setDeletingDocumentId(null)
     }
   }
 
@@ -176,14 +208,15 @@ export default function AdminUsersView() {
                     <th className="px-5 py-3 font-semibold">User</th>
                     <th className="px-5 py-3 font-semibold">Role</th>
                     <th className="px-5 py-3 font-semibold">Joined</th>
-                    <th className="px-5 py-3 text-right font-semibold">Access</th>
+                    <th className="px-5 py-3 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {users.map((item) => {
                     const isCurrentUser = String(item.id) === String(currentUser?.id)
                     const isAdmin = item.role === 'ADMIN'
-                    const disabled = isCurrentUser || item.protectedAdmin || updatingId !== null
+                    const disabled = isCurrentUser || item.protectedAdmin
+                      || updatingId !== null || deletingUserId !== null || deletingDocumentId !== null
 
                     return (
                       <tr key={item.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
@@ -207,6 +240,7 @@ export default function AdminUsersView() {
                           {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : '—'}
                         </td>
                         <td className="px-5 py-4 text-right">
+                          <div className="flex justify-end gap-2">
                           <button
                             type="button"
                             disabled={disabled}
@@ -221,6 +255,18 @@ export default function AdminUsersView() {
                           >
                             {updatingId === item.id ? 'Saving…' : isCurrentUser ? 'You' : isAdmin ? 'Remove admin' : 'Make admin'}
                           </button>
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => deleteUser(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+                            style={{ borderColor: 'var(--border)', color: 'var(--danger)', backgroundColor: 'var(--bg-primary)' }}
+                            title={isCurrentUser ? 'You cannot delete your own account' : item.protectedAdmin ? 'Bootstrap administrator is protected' : undefined}
+                          >
+                            <Trash2 size={12} />
+                            {deletingUserId === item.id ? 'Deleting…' : 'Delete'}
+                          </button>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -274,7 +320,7 @@ export default function AdminUsersView() {
                     <th className="px-5 py-3 font-semibold">Uploaded by</th>
                     <th className="px-5 py-3 font-semibold">Status</th>
                     <th className="px-5 py-3 font-semibold">Uploaded</th>
-                    <th className="px-5 py-3 text-right font-semibold">Download</th>
+                    <th className="px-5 py-3 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -302,16 +348,28 @@ export default function AdminUsersView() {
                         {item.uploadedAt ? new Date(item.uploadedAt).toLocaleString() : '—'}
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <button
-                          type="button"
-                          disabled={downloadingId !== null}
-                          onClick={() => downloadDocument(item)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-                          style={{ borderColor: 'var(--border)', color: 'var(--accent)', backgroundColor: 'var(--bg-primary)' }}
-                        >
-                          <Download size={13} />
-                          {downloadingId === item.id ? 'Downloading…' : 'Download'}
-                        </button>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            disabled={downloadingId !== null || deletingDocumentId !== null || deletingUserId !== null}
+                            onClick={() => downloadDocument(item)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                            style={{ borderColor: 'var(--border)', color: 'var(--accent)', backgroundColor: 'var(--bg-primary)' }}
+                          >
+                            <Download size={13} />
+                            {downloadingId === item.id ? 'Downloading…' : 'Download'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingDocumentId !== null || deletingUserId !== null || downloadingId !== null}
+                            onClick={() => deleteDocument(item)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                            style={{ borderColor: 'var(--border)', color: 'var(--danger)', backgroundColor: 'var(--bg-primary)' }}
+                          >
+                            <Trash2 size={13} />
+                            {deletingDocumentId === item.id ? 'Deleting…' : 'Delete'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
