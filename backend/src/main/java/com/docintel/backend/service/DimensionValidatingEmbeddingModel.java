@@ -2,13 +2,17 @@ package com.docintel.backend.service;
 
 import com.docintel.backend.common.exception.AiServiceException;
 import java.util.List;
+import java.util.function.Supplier;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.AbstractEmbeddingModel;
 import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.web.client.ResourceAccessException;
 
+@Slf4j
 public class DimensionValidatingEmbeddingModel extends AbstractEmbeddingModel {
 
     private static final int REQUIRED_DIMENSIONS = 768;
@@ -22,7 +26,7 @@ public class DimensionValidatingEmbeddingModel extends AbstractEmbeddingModel {
 
     @Override
     public EmbeddingResponse call(EmbeddingRequest request) {
-        EmbeddingResponse response = delegate.call(request);
+        EmbeddingResponse response = executeWithRetry(() -> delegate.call(request));
         if (response == null || response.getResults() == null) {
             throw new AiServiceException("Embedding provider returned an empty response.");
         }
@@ -32,7 +36,7 @@ public class DimensionValidatingEmbeddingModel extends AbstractEmbeddingModel {
 
     @Override
     public float[] embed(Document document) {
-        return validate(delegate.embed(document));
+        return validate(executeWithRetry(() -> delegate.embed(document)));
     }
 
     @Override
@@ -60,5 +64,21 @@ public class DimensionValidatingEmbeddingModel extends AbstractEmbeddingModel {
             );
         }
         return embedding;
+    }
+
+    private <T> T executeWithRetry(Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (ResourceAccessException firstFailure) {
+            log.warn("Embedding provider connection failed; retrying the request once.");
+            try {
+                return operation.get();
+            } catch (ResourceAccessException retryFailure) {
+                if (retryFailure != firstFailure) {
+                    retryFailure.addSuppressed(firstFailure);
+                }
+                throw retryFailure;
+            }
+        }
     }
 }

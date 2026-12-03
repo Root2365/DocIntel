@@ -197,9 +197,10 @@ public class PdfProcessingService {
             }
 
             List<DocumentChunk> chunks = new ArrayList<>(rawChunks.size());
+            PdfDocument documentReference = pdfRepository.getReferenceById(documentId);
             for (PdfExtractorService.RawChunk rawChunk : rawChunks) {
                 chunks.add(DocumentChunk.builder()
-                        .document(PdfDocument.builder().id(documentId).build())
+                        .document(documentReference)
                         .pageNumber(rawChunk.pageNumber())
                         .chunkIndex(rawChunk.chunkIndex())
                         .content(rawChunk.content())

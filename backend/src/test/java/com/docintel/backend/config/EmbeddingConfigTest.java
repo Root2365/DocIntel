@@ -19,7 +19,8 @@ class EmbeddingConfigTest {
                         "",
                         "",
                         "http://localhost:11434",
-                        "nomic-embed-text"
+                        "nomic-embed-text",
+                        300
                 )
         );
 
@@ -38,10 +39,31 @@ class EmbeddingConfigTest {
                         "",
                         "@cf/baai/bge-base-en-v1.5",
                         "http://localhost:11434",
-                        "nomic-embed-text"
+                        "nomic-embed-text",
+                        300
                 )
         );
 
         assertTrue(error.getMessage().contains("CLOUDFLARE_ACCOUNT_ID"));
+    }
+
+    @Test
+    void rejectsNonPositiveOllamaReadTimeout() {
+        IllegalStateException error = assertThrows(
+                IllegalStateException.class,
+                () -> new EmbeddingConfig().embeddingModel(
+                        "OLLAMA",
+                        768,
+                        "",
+                        "",
+                        "",
+                        "",
+                        "http://localhost:11434",
+                        "nomic-embed-text",
+                        0
+                )
+        );
+
+        assertTrue(error.getMessage().contains("OLLAMA_READ_TIMEOUT_SECONDS"));
     }
 }

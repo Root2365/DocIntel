@@ -76,6 +76,7 @@ class PdfProcessingServiceTest {
         );
         when(pdfRepository.existsById(17L)).thenReturn(true);
         when(pdfRepository.findById(17L)).thenReturn(Optional.of(pdf));
+        when(pdfRepository.getReferenceById(17L)).thenReturn(pdf);
         when(pdfRepository.updateStatusById(eq(17L), any())).thenReturn(1);
         PdfData pdfData = new PdfData(17L, pdfBytes);
         when(pdfDataRepository.findById(17L)).thenReturn(Optional.of(pdfData));
@@ -103,6 +104,7 @@ class PdfProcessingServiceTest {
         assertTrue(batches.getAllValues().stream().allMatch(batch -> batch.size() <= 75));
         assertTrue(batches.getAllValues().stream().mapToInt(List::size).sum() > 75);
         verify(pdfRepository).updateStatusById(17L, DocumentStatus.READY);
+        verify(pdfRepository, org.mockito.Mockito.atLeastOnce()).getReferenceById(17L);
         org.junit.jupiter.api.Assertions.assertNull(pdfData.getData());
     }
 
@@ -117,6 +119,7 @@ class PdfProcessingServiceTest {
         PdfDocument pdf = PdfDocument.builder().id(18L).fileName("cancel.pdf").build();
         when(pdfRepository.existsById(18L)).thenReturn(true);
         when(pdfRepository.findById(18L)).thenReturn(Optional.of(pdf));
+        when(pdfRepository.getReferenceById(18L)).thenReturn(pdf);
         when(pdfRepository.updateStatusById(eq(18L), any())).thenReturn(1);
         when(pdfDataRepository.findById(18L))
                 .thenReturn(Optional.of(new PdfData(18L, new byte[] {1, 2, 3})));

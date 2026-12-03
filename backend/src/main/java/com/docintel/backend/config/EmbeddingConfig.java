@@ -4,6 +4,9 @@ import com.docintel.backend.service.CloudflareEmbeddingModel;
 import com.docintel.backend.service.DimensionValidatingEmbeddingModel;
 import com.docintel.backend.service.GeminiEmbeddingModel;
 import io.micrometer.observation.ObservationRegistry;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.ollama.OllamaEmbeddingModel;
 import org.springframework.ai.ollama.api.OllamaApi;
@@ -13,6 +16,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.web.client.RestClient;
 import lombok.extern.slf4j.Slf4j;
 
 @Configuration
@@ -30,7 +34,8 @@ public class EmbeddingConfig {
             @Value("${cloudflare.embedding-model:@cf/baai/bge-base-en-v1.5}")
             String cloudflareEmbeddingModel,
             @Value("${spring.ai.ollama.base-url:http://localhost:11434}") String ollamaBaseUrl,
-            @Value("${spring.ai.ollama.embedding.model:nomic-embed-text}") String ollamaEmbeddingModel
+            @Value("${spring.ai.ollama.embedding.model:nomic-embed-text}") String ollamaEmbeddingModel,
+            @Value("${docintel.ai.ollama.read-timeout-seconds:300}") int ollamaReadTimeoutSeconds
     ) {
         if (vectorDimensions != 768) {
             throw new IllegalStateException(
@@ -58,9 +63,19 @@ public class EmbeddingConfig {
         if ("OLLAMA".equalsIgnoreCase(selectedProvider)) {
             requireConfigured(ollamaBaseUrl, "OLLAMA_BASE_URL");
             requireConfigured(ollamaEmbeddingModel, "OLLAMA_EMBEDDING_MODEL");
+            if (ollamaReadTimeoutSeconds <= 0) {
+                throw new IllegalStateException("OLLAMA_READ_TIMEOUT_SECONDS must be greater than zero.");
+            }
             log.info("Using Ollama embeddings at {}", ollamaBaseUrl);
+            JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
+                    HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+            );
+            requestFactory.setReadTimeout(Duration.ofSeconds(ollamaReadTimeoutSeconds));
             return validateDimensions(OllamaEmbeddingModel.builder()
-                    .ollamaApi(OllamaApi.builder().baseUrl(ollamaBaseUrl).build())
+                    .ollamaApi(OllamaApi.builder()
+                            .baseUrl(ollamaBaseUrl)
+                            .restClientBuilder(RestClient.builder().requestFactory(requestFactory))
+                            .build())
                     .options(OllamaEmbeddingOptions.builder()
                             .model(ollamaEmbeddingModel)
                             .build())
