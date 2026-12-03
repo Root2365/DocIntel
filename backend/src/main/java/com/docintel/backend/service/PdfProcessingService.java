@@ -34,6 +34,7 @@ public class PdfProcessingService {
     private final PdfRepository pdfRepository;
     private final PdfDataRepository pdfDataRepository;
     private final DocumentChunkRepository chunkRepository;
+    private final DocumentChunkPersistenceService chunkPersistenceService;
     private final PdfExtractorService pdfExtractorService;
     private final VectorStore vectorStore;
     private final Executor taskExecutor;
@@ -43,6 +44,7 @@ public class PdfProcessingService {
             PdfRepository pdfRepository,
             PdfDataRepository pdfDataRepository,
             DocumentChunkRepository chunkRepository,
+            DocumentChunkPersistenceService chunkPersistenceService,
             PdfExtractorService pdfExtractorService,
             VectorStore vectorStore,
             @Qualifier("taskExecutor") Executor taskExecutor
@@ -50,6 +52,7 @@ public class PdfProcessingService {
         this.pdfRepository = pdfRepository;
         this.pdfDataRepository = pdfDataRepository;
         this.chunkRepository = chunkRepository;
+        this.chunkPersistenceService = chunkPersistenceService;
         this.pdfExtractorService = pdfExtractorService;
         this.vectorStore = vectorStore;
         this.taskExecutor = taskExecutor;
@@ -196,18 +199,9 @@ public class PdfProcessingService {
                 throw new CancellationException("PDF processing was cancelled.");
             }
 
-            List<DocumentChunk> chunks = new ArrayList<>(rawChunks.size());
-            PdfDocument documentReference = pdfRepository.getReferenceById(documentId);
-            for (PdfExtractorService.RawChunk rawChunk : rawChunks) {
-                chunks.add(DocumentChunk.builder()
-                        .document(documentReference)
-                        .pageNumber(rawChunk.pageNumber())
-                        .chunkIndex(rawChunk.chunkIndex())
-                        .content(rawChunk.content())
-                        .build());
-            }
-
-            List<DocumentChunk> savedChunks = chunkRepository.saveAllAndFlush(chunks);
+            List<DocumentChunk> savedChunks = new ArrayList<>(
+                    chunkPersistenceService.saveChunks(documentId, rawChunks)
+            );
             List<Document> vectorDocuments = savedChunks.stream()
                     .map(chunk -> Document.builder()
                             .id(VectorStoreDocumentId.fromChunkId(chunk.getId()))
@@ -223,7 +217,6 @@ public class PdfProcessingService {
             if (!vectorDocuments.isEmpty()) {
                 vectorStore.add(List.copyOf(vectorDocuments));
             }
-            chunks.clear();
             savedChunks.clear();
             vectorDocuments.clear();
         } finally {
@@ -253,9 +246,9 @@ public class PdfProcessingService {
 
     private void cleanupPartialIndex(Long documentId) {
         List<String> vectorIds = chunkRepository
-                .findByDocument_IdOrderByChunkIndexAsc(documentId)
+                .findChunkIdsByDocumentIdOrderByChunkIndexAsc(documentId)
                 .stream()
-                .map(chunk -> VectorStoreDocumentId.fromChunkId(chunk.getId()))
+                .map(VectorStoreDocumentId::fromChunkId)
                 .toList();
 
         if (!vectorIds.isEmpty()) {

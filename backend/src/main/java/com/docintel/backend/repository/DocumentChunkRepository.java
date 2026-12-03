@@ -13,7 +13,11 @@ import java.util.List;
 @Repository
 public interface DocumentChunkRepository extends JpaRepository<DocumentChunk, Long> {
 
-    List<DocumentChunk> findByDocument_IdOrderByChunkIndexAsc(Long documentId);
+    @Query("select chunk.id from DocumentChunk chunk "
+            + "where chunk.document.id = :documentId order by chunk.chunkIndex asc")
+    List<Long> findChunkIdsByDocumentIdOrderByChunkIndexAsc(
+            @Param("documentId") Long documentId
+    );
 
     @Modifying(flushAutomatically = true)
     @Transactional
