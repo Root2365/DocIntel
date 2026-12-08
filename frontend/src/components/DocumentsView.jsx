@@ -18,6 +18,8 @@ import {
 import api from '../lib/api'
 import toast from 'react-hot-toast'
 
+const MAX_UPLOAD_SIZE_BYTES = 20 * 1024 * 1024
+
 export default function DocumentsView({
   documents,
   loadDocuments,
@@ -27,6 +29,7 @@ export default function DocumentsView({
 }) {
   const [uploadTask, setUploadTask] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
+  const [retryingId, setRetryingId] = useState(null)
   const pollIntervalRef = useRef(null)
   const uploadTaskPollIntervalRef = useRef(null)
   const loadDocsFailuresRef = useRef(0)
@@ -194,6 +197,10 @@ export default function DocumentsView({
         toast.error('Only PDF files are accepted')
         return
       }
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+        toast.error('PDF files must be 20 MB or smaller')
+        return
+      }
 
       setUploadTask({
         fileName: file.name,
@@ -266,6 +273,19 @@ export default function DocumentsView({
       }
     }
 
+    const handleRetry = async (id) => {
+      setRetryingId(id)
+      try {
+        await api.post(`/pdf/${id}/retry`)
+        toast.success('Document processing retry started')
+        await loadDocuments()
+      } catch (err) {
+        toast.error(err.response?.data?.message || 'Could not retry document processing')
+      } finally {
+        setRetryingId(null)
+      }
+    }
+
     setDeletingId(id)
     try {
       await api.delete(`/pdf/${id}`)
@@ -302,6 +322,13 @@ export default function DocumentsView({
     onDrop,
     accept: { 'application/pdf': ['.pdf'] },
     maxFiles: 1,
+    maxSize: MAX_UPLOAD_SIZE_BYTES,
+    onDropRejected: (fileRejections) => {
+      const tooLarge = fileRejections.some((rejection) =>
+        rejection.errors.some((error) => error.code === 'file-too-large')
+      )
+      toast.error(tooLarge ? 'PDF files must be 20 MB or smaller' : 'Only PDF files are accepted')
+    },
     disabled: !!uploadTask && uploadTask.stage !== 'completed' && uploadTask.stage !== 'error',
   })
 
@@ -417,7 +444,7 @@ export default function DocumentsView({
               {isDragActive ? 'Drop your PDF here' : 'Click to browse or drop your PDF document here'}
             </p>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Supports standard PDFs up to 100MB &bull; Automatic chunking &amp; 768-dim vector embeddings
+              Supports standard PDFs up to 20 MB &bull; Automatic chunking &amp; 768-dim vector embeddings
             </p>
           </div>
 
@@ -615,6 +642,21 @@ export default function DocumentsView({
                         >
                           <Download size={15} />
                         </button>
+                        {doc.status === 'FAILED' && (
+                          <button
+                            onClick={() => handleRetry(doc.id)}
+                            disabled={retryingId === doc.id}
+                            className="p-1.5 rounded-lg transition-colors cursor-pointer hover:bg-indigo-500/10 disabled:opacity-50"
+                            style={{ color: 'var(--accent)' }}
+                            title="Retry PDF processing"
+                          >
+                            {retryingId === doc.id ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : (
+                              <span className="text-xs font-semibold">Retry</span>
+                            )}
+                          </button>
+                        )}
                         <button
                           onClick={() => handleDelete(doc.id)}
                           disabled={deletingId === doc.id}

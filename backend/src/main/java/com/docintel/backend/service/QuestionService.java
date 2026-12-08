@@ -159,10 +159,25 @@ public class QuestionService {
                                 .collect(Collectors.joining(",")) +
                         "]";
 
+        String searchQuery = request.getQuestion();
+        if (!conversationHistory.isEmpty()) {
+            try {
+                String rewrittenQuery = llmService.rewriteSearchQuery(
+                        formatConversationHistory(conversationHistory),
+                        request.getQuestion()
+                );
+                if (rewrittenQuery != null && !rewrittenQuery.isBlank()) {
+                    searchQuery = rewrittenQuery.trim();
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Could not rewrite follow-up question; using the original query", ex);
+            }
+        }
+
         List<Document> matches =
                 vectorStore.similaritySearch(
                         SearchRequest.builder()
-                                .query(request.getQuestion())
+                                .query(searchQuery)
                                 .topK(3)
                                 .similarityThreshold(0.5)
                                 .filterExpression(filterExpression)

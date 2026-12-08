@@ -31,6 +31,26 @@ public interface PdfRepository extends JpaRepository<PdfDocument, Long> {
     @Transactional
     @Query("""
             update PdfDocument document
+            set document.status = com.docintel.backend.entity.DocumentStatus.PROCESSING
+            where document.id = :id
+              and document.status = com.docintel.backend.entity.DocumentStatus.PENDING
+            """)
+    int claimPendingDocument(@Param("id") Long id);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update PdfDocument document
+            set document.status = com.docintel.backend.entity.DocumentStatus.PENDING
+            where document.id = :id
+              and document.status = com.docintel.backend.entity.DocumentStatus.FAILED
+            """)
+    int resetFailedDocument(@Param("id") Long id);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update PdfDocument document
             set document.status = com.docintel.backend.entity.DocumentStatus.FAILED
             where document.status in (
                 com.docintel.backend.entity.DocumentStatus.PENDING,

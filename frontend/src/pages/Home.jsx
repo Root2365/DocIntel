@@ -47,7 +47,7 @@ export default function Home() {
     },
     {
       q: 'What is the maximum file size supported?',
-      a: 'The platform supports PDF files up to 100MB per document with asynchronous background processing and real-time progress indicators.',
+      a: 'The platform supports PDF files up to 20 MB per document with asynchronous background processing and real-time progress indicators.',
     },
   ]
 
@@ -88,7 +88,7 @@ export default function Home() {
     {
       num: '01',
       title: 'Upload Documents',
-      desc: 'Drag and drop standard PDF documents up to 100MB. Real-time feedback tracks byte upload and vector ingestion.',
+      desc: 'Drag and drop standard PDF documents up to 20 MB. Real-time feedback tracks byte upload and vector ingestion.',
     },
     {
       num: '02',

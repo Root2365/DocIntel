@@ -20,6 +20,8 @@ import ReactMarkdown from 'react-markdown'
 import api from '../lib/api'
 import toast from 'react-hot-toast'
 
+const MAX_UPLOAD_SIZE_BYTES = 20 * 1024 * 1024
+
 export default function ChatView({
   session,
   setActiveSession,
@@ -194,6 +196,12 @@ export default function ChatView({
 
     if (file.type !== 'application/pdf') {
       toast.error('Only PDF documents are supported')
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      toast.error('PDF files must be 20 MB or smaller')
+      if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
 
@@ -628,6 +636,7 @@ export default function ChatView({
               >
                 <Paperclip size={13} />
                 <span>Upload PDF</span>
+                <span className="text-[10px] opacity-70">20 MB max</span>
               </button>
             </div>
           </div>

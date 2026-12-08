@@ -90,4 +90,11 @@ public class PdfController {
         return ResponseEntity.ok(
                 Response.success("PDF deleted successfully"));
     }
+
+    @PostMapping("/{id}/retry")
+    public ResponseEntity<Response<Void>> retry(@PathVariable Long id) {
+        pdfService.retry(id);
+        return ResponseEntity.accepted()
+                .body(Response.success("PDF processing retry started"));
+    }
 }

@@ -34,7 +34,7 @@ Unlike generic LLM wrappers, **every claim returned by DocIntel AI includes page
 - **🎯 Exact Page-Level Citations**: Interactive citation cards provide verifiable audit trails directly pointing to document pages.
 - **⚡ 768-Dimensional Vector Search**: Embeddings stored in PostgreSQL using `pgvector` with a strict `0.5` similarity threshold filtering.
 - **🔄 AI Provider Engine**:
-  - **Groq** (`openai/gpt-oss-120b` with `llama-3.1-8b-instant` model fallback) and optional Gemini cross-provider fallback.
+  - **Groq** (`openai/gpt-oss-120b` with `openai/gpt-oss-20b` model fallback) and optional Gemini cross-provider fallback.
   - **Ollama** (`llama3.2` & `nomic-embed-text`) for air-gapped, zero-data-leakage local execution.
 - **📊 Real-Time Upload & Processing Progress Bar**: Granular percentage bar tracking byte upload stream and async vector chunk indexing.
 - **🛡️ Enterprise Security**: Stateless JWT authentication, BCrypt password hashing, and user-isolated document access controls.
@@ -171,24 +171,19 @@ docker compose up --build
 
 ## Deploying to Render
 
-This repository includes a preconfigured **`render.yaml`** blueprint:
+This repository includes a preconfigured **`render.yaml`** blueprint for the backend service. PostgreSQL is hosted by Neon; the blueprint does not create a Render database.
 
 1. Push your code to GitHub.
 2. In the [Render Dashboard](https://dashboard.render.com), select **New +** → **Blueprint**.
-3. Select your repository. Render will automatically configure:
-   - **`docintel-backend`**: Docker Web Service running Spring Boot on port 4000.
-   - **`docintel-db`**: Managed PostgreSQL database with `pgvector`.
-4. Configure the external frontend URL in `CORS_ALLOWED_ORIGINS` and add these backend secrets in Render:
+3. Select your repository. Render will configure **`docintel-backend`**, a Docker Web Service running Spring Boot on port 4000.
+4. Set `DATABASE_URL` in the Render service's Environment settings to the Neon JDBC URL (`jdbc:postgresql://...`). Ensure the Neon database has the `pgvector` extension enabled. The blueprint does not create a Render-managed database or inject `DB_*` values.
+5. Configure the external frontend URL in `CORS_ALLOWED_ORIGINS` and add these backend secrets in Render:
    - `JWT_SECRET`
    - `GROQ_API_KEY` (primary hosted chat)
    - `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (hosted embeddings)
    - `GEMINI_API_KEY` (optional cross-provider chat fallback)
    - `ADMIN_BOOTSTRAP_EMAIL` (optional bootstrap administrator)
-5. Register the bootstrap email if it does not already have an account. It receives administrator access during registration; if the account already exists, signing in promotes it. Sign out and back in to refresh the token and show the admin controls.
-6. Enable `pgvector` in the Render PostgreSQL database shell:
-   ```sql
-   CREATE EXTENSION IF NOT EXISTS vector;
-   ```
+6. Register the bootstrap email if it does not already have an account. It receives administrator access during registration; if the account already exists, signing in promotes it. Sign out and back in to refresh the token and show the admin controls.
 
 ---
 
@@ -244,17 +239,18 @@ This repository includes a preconfigured **`render.yaml`** blueprint:
 
 | Variable | Default Value | Description |
 |---|---|---|
-| `DB_HOST` | `localhost` | PostgreSQL host |
-| `DB_PORT` | `5432` | PostgreSQL port |
-| `DB_NAME` | `docintel` | Database name |
-| `DB_USERNAME` | `postgres` | Database username |
-| `DB_PASSWORD` | `password` | Database password |
+| `DATABASE_URL` | *(unset; local DB settings used)* | JDBC PostgreSQL connection URL; required in Render and set to the Neon JDBC URL |
+| `DB_HOST` | `localhost` | PostgreSQL host used when `DATABASE_URL` is unset (local development) |
+| `DB_PORT` | `5432` | PostgreSQL port used when `DATABASE_URL` is unset (local development) |
+| `DB_NAME` | `docintel` | Database name used when `DATABASE_URL` is unset (local development) |
+| `DB_USERNAME` | `postgres` | Database username used when `DATABASE_URL` is unset (local development) |
+| `DB_PASSWORD` | `password` | Database password used when `DATABASE_URL` is unset (local development) |
 | `JWT_SECRET` | *(required)* | Non-blank secret HMAC key of at least 32 UTF-8 bytes |
 | `ADMIN_BOOTSTRAP_EMAIL` | *(empty)* | Account granted administrator access at registration or sign-in; protected from deletion/demotion |
 | `AI_PROVIDER` | `OLLAMA` | Primary chat provider: `OLLAMA`, `GROQ`, or `GEMINI` |
 | `GROQ_API_KEY` | *(empty)* | Required when Groq is selected; hosted deployments use Groq |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Primary Groq model |
-| `GROQ_FALLBACK_MODEL` | `llama-3.1-8b-instant` | Groq model used after transient primary-model failures |
+| `GROQ_FALLBACK_MODEL` | `openai/gpt-oss-20b` | Groq model used after primary-model failures |
 | `GEMINI_API_KEY` | *(empty)* | Optional Gemini chat fallback; required when Gemini chat or embeddings are selected |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini chat model |
 | `EMBEDDING_PROVIDER` | `OLLAMA` | Embedding provider: `OLLAMA`, `CLOUDFLARE`, or `GEMINI` |

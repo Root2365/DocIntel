@@ -38,7 +38,7 @@ class LlmServiceTest {
         LlmService llmService = createService("GROQ");
         makeGroqUnavailable(llmService, "openai/gpt-oss-120b");
         doReturn("answer from fallback model")
-                .when(llmService).callProvider(eq("GROQ"), eq("llama-3.1-8b-instant"), anyString());
+                .when(llmService).callProvider(eq("GROQ"), eq("openai/gpt-oss-20b"), anyString());
 
         assertEquals(
                 "answer from fallback model",
@@ -47,14 +47,14 @@ class LlmServiceTest {
         verify(llmService, times(2))
                 .callProvider(eq("GROQ"), eq("openai/gpt-oss-120b"), anyString());
         verify(llmService)
-                .callProvider(eq("GROQ"), eq("llama-3.1-8b-instant"), anyString());
+                .callProvider(eq("GROQ"), eq("openai/gpt-oss-20b"), anyString());
     }
 
     @Test
     void fallsBackAcrossProvidersAfterBothGroqModelsExhaustTheirRetries() {
         LlmService llmService = createService("GROQ");
         makeGroqUnavailable(llmService, "openai/gpt-oss-120b");
-        makeGroqUnavailable(llmService, "llama-3.1-8b-instant");
+        makeGroqUnavailable(llmService, "openai/gpt-oss-20b");
         doReturn("answer from Gemini")
                 .when(llmService).callProvider(eq("GEMINI"), eq("gemini-2.5-flash"), anyString());
 
@@ -65,7 +65,7 @@ class LlmServiceTest {
         verify(llmService, times(2))
                 .callProvider(eq("GROQ"), eq("openai/gpt-oss-120b"), anyString());
         verify(llmService, times(2))
-                .callProvider(eq("GROQ"), eq("llama-3.1-8b-instant"), anyString());
+                .callProvider(eq("GROQ"), eq("openai/gpt-oss-20b"), anyString());
         verify(llmService)
                 .callProvider(eq("GEMINI"), eq("gemini-2.5-flash"), anyString());
     }
@@ -90,13 +90,37 @@ class LlmServiceTest {
     }
 
     @Test
+    void fallsBackToGeminiAfterGroqModelNotFoundResponses() {
+        LlmService llmService = createService("GROQ");
+        doAnswer(invocation -> {
+            throw notFound();
+        }).when(llmService).callProvider(eq("GROQ"), eq("openai/gpt-oss-120b"), anyString());
+        doAnswer(invocation -> {
+            throw notFound();
+        }).when(llmService).callProvider(eq("GROQ"), eq("openai/gpt-oss-20b"), anyString());
+        doReturn("answer from Gemini")
+                .when(llmService).callProvider(eq("GEMINI"), eq("gemini-2.5-flash"), anyString());
+
+        assertEquals(
+                "answer from Gemini",
+                llmService.generateAnswer("context", "question")
+        );
+        verify(llmService)
+                .callProvider(eq("GROQ"), eq("openai/gpt-oss-120b"), anyString());
+        verify(llmService)
+                .callProvider(eq("GROQ"), eq("openai/gpt-oss-20b"), anyString());
+        verify(llmService)
+                .callProvider(eq("GEMINI"), eq("gemini-2.5-flash"), anyString());
+    }
+
+    @Test
     void retriesOnceOnRateLimitBeforeUsingTheGroqModelFallback() {
         LlmService llmService = createService("GROQ");
         doAnswer(invocation -> {
             throw rateLimited();
         }).when(llmService).callProvider(eq("GROQ"), eq("openai/gpt-oss-120b"), anyString());
         doReturn("answer after rate limit")
-                .when(llmService).callProvider(eq("GROQ"), eq("llama-3.1-8b-instant"), anyString());
+                .when(llmService).callProvider(eq("GROQ"), eq("openai/gpt-oss-20b"), anyString());
 
         assertEquals(
                 "answer after rate limit",
@@ -120,7 +144,7 @@ class LlmServiceTest {
         ReflectionTestUtils.setField(service, "groqApiKey", "test-groq-key");
         ReflectionTestUtils.setField(service, "geminiApiKey", "test-gemini-key");
         ReflectionTestUtils.setField(service, "groqModel", "openai/gpt-oss-120b");
-        ReflectionTestUtils.setField(service, "groqFallbackModel", "llama-3.1-8b-instant");
+        ReflectionTestUtils.setField(service, "groqFallbackModel", "openai/gpt-oss-20b");
         ReflectionTestUtils.setField(service, "geminiModel", "gemini-2.5-flash");
         return service;
     }
@@ -139,6 +163,16 @@ class LlmServiceTest {
         return HttpClientErrorException.create(
                 HttpStatus.TOO_MANY_REQUESTS,
                 "Too Many Requests",
+                HttpHeaders.EMPTY,
+                new byte[0],
+                java.nio.charset.StandardCharsets.UTF_8
+        );
+    }
+
+    private HttpClientErrorException notFound() {
+        return HttpClientErrorException.create(
+                HttpStatus.NOT_FOUND,
+                "Not Found",
                 HttpHeaders.EMPTY,
                 new byte[0],
                 java.nio.charset.StandardCharsets.UTF_8

@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 import com.docintel.backend.common.exception.BadRequestException;
+import com.docintel.backend.common.exception.ConflictException;
 import com.docintel.backend.common.exception.ResourceNotFoundException;
 import com.docintel.backend.dto.AdminPdfResponse;
 import com.docintel.backend.entity.PdfData;
@@ -36,6 +37,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class PdfService {
 
+    private static final long MAX_FILE_SIZE_BYTES = 20L * 1024 * 1024;
+
     private static final byte[] PDF_HEADER = {
             '%', 'P', 'D', 'F', '-'
     };
@@ -52,6 +55,10 @@ public class PdfService {
             throw new BadRequestException(
                     "The uploaded file is empty."
             );
+        }
+
+        if (file.getSize() > MAX_FILE_SIZE_BYTES) {
+            throw new BadRequestException("The uploaded file exceeds the 20 MB limit.");
         }
 
         if (!isPdf(file)) {
@@ -170,6 +177,31 @@ public class PdfService {
         );
     }
 
+    @Transactional
+    public void retry(Long documentId) {
+        PdfDocument document = getAccessibleDocument(documentId);
+        if (document.getStatus() != DocumentStatus.FAILED) {
+            throw new ConflictException("Only failed documents can be retried.");
+        }
+        if (!pdfDataRepository.existsById(documentId)) {
+            throw new ResourceNotFoundException("Stored PDF data not found.");
+        }
+
+        pdfProcessingService.cleanupPartialIndex(documentId);
+        if (pdfRepository.resetFailedDocument(documentId) != 1) {
+            throw new ConflictException("The document is no longer available for retry.");
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        pdfProcessingService.processPdfAsync(documentId);
+                    }
+                }
+        );
+    }
+
     private PdfDocument getAccessibleDocument(
             Long documentId
     ) {
@@ -212,7 +244,7 @@ public class PdfService {
             );
         }
 
-        return userRepository.findByEmail(email)
+        return userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() ->
                         new AccessDeniedException(
                                 "The authenticated user could not be found."

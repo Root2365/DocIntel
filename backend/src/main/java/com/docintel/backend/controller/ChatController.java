@@ -188,7 +188,7 @@ public class ChatController {
             Authentication authentication
     ) {
 
-        return userRepository.findByEmail(
+        return userRepository.findByEmailIgnoreCase(
                         authentication.getName()
                 )
                 .orElseThrow(() ->

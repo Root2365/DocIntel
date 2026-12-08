@@ -5,7 +5,7 @@
 #   1. Push this file to your repo root.
 #   2. In Render dashboard → New → Blueprint → connect your repo.
 #   3. Set the secret env vars listed below in Render's Environment tab:
-#      JWT_SECRET, GROQ_API_KEY, DB_PASSWORD (if overriding)
+#      DATABASE_URL, JWT_SECRET, GROQ_API_KEY
 
 services:
   # ── Backend (Spring Boot via Docker) ───────────────────────────────────────
@@ -15,30 +15,12 @@ services:
     dockerfilePath: ./Dockerfile       # repo-root Dockerfile
     dockerContext: .                   # repo root as build context
     region: singapore                  # change to your preferred region
-    plan: free                         # PDF files are stored in PostgreSQL
+    plan: free                         # Render hosts the app; PostgreSQL is hosted by Neon
 
     envVars:
-      # ── Database (Render managed PostgreSQL — see db section below) ──────
-      - key: DB_HOST
-        fromDatabase:
-          name: docintel-db
-          property: host
-      - key: DB_PORT
-        fromDatabase:
-          name: docintel-db
-          property: port
-      - key: DB_NAME
-        fromDatabase:
-          name: docintel-db
-          property: database
-      - key: DB_USERNAME
-        fromDatabase:
-          name: docintel-db
-          property: user
-      - key: DB_PASSWORD
-        fromDatabase:
-          name: docintel-db
-          property: password
+      # ── Neon PostgreSQL ──────────────────────────────────────────────────
+      - key: DATABASE_URL
+        sync: false           # Set to the Neon JDBC URL in the Render dashboard
 
       # ── JWT ──────────────────────────────────────────────────────────────
       - key: JWT_SECRET
@@ -52,7 +34,7 @@ services:
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
       - key: GROQ_FALLBACK_MODEL
-        value: llama-3.1-8b-instant
+        value: openai/gpt-oss-20b
       - key: GROQ_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: GEMINI_API_KEY
@@ -85,15 +67,3 @@ services:
         value: http://localhost:11434   # unused when AI_PROVIDER=GROQ
 
     healthCheckPath: /actuator/health
-
-# ── Managed PostgreSQL with pgvector ───────────────────────────────────────
-databases:
-  - name: docintel-db
-    plan: free
-    region: singapore
-    databaseName: docintel
-    postgresMajorVersion: 16
-
-    # NOTE: pgvector extension must be enabled after first deploy:
-    #   In Render dashboard → docintel-db → Shell:
-    #   CREATE EXTENSION IF NOT EXISTS vector;
