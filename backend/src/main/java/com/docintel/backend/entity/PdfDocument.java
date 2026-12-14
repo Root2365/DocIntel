@@ -49,6 +49,8 @@ public class PdfDocument {
     @Column(nullable = false)
     private DocumentStatus status;
 
+    private LocalDateTime processingStartedAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_id", nullable = false)
     private User owner;

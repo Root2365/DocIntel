@@ -3,10 +3,11 @@ package com.docintel.backend.common.exception;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
-import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,9 +15,19 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
+import lombok.extern.slf4j.Slf4j;
+
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
+
+        private final int maxFileSizeMb;
+
+        public GlobalExceptionHandler(
+                        @Value("${docintel.pdf.max-file-size-mb:20}") int maxFileSizeMb
+        ) {
+                this.maxFileSizeMb = maxFileSizeMb;
+        }
 
     public record ErrorResponse(
             boolean success,
@@ -59,23 +70,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMaxUploadSizeExceeded(
             MaxUploadSizeExceededException ex
     ) {
-        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+        return ResponseEntity.status(HttpStatusCode.valueOf(413))
                 .body(new ErrorResponse(
                         false,
-                        "The uploaded file exceeds the 20 MB limit.",
-                        LocalDateTime.now(),
-                        null
-                ));
-    }
-
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(
-            DataIntegrityViolationException ex
-    ) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(new ErrorResponse(
-                        false,
-                        "The request conflicts with existing data.",
+                        "The uploaded file exceeds the " + maxFileSizeMb + " MB limit.",
                         LocalDateTime.now(),
                         null
                 ));

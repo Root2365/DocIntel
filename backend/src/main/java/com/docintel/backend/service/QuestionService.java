@@ -1,5 +1,19 @@
 package com.docintel.backend.service;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
+import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.docintel.backend.common.exception.ResourceNotFoundException;
 import com.docintel.backend.dto.QuestionRequest;
 import com.docintel.backend.dto.QuestionResponse;
@@ -13,20 +27,9 @@ import com.docintel.backend.repository.ChatSessionRepository;
 import com.docintel.backend.repository.PdfRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.vectorstore.SearchRequest;
-import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -246,16 +249,23 @@ public class QuestionService {
             );
         }
 
-        String answer = conversationHistory.isEmpty()
-                ? llmService.generateAnswer(
-                        contextBuilder.toString(),
-                        request.getQuestion()
-                )
-                : llmService.generateAnswer(
-                        contextBuilder.toString(),
-                        request.getQuestion(),
-                        formatConversationHistory(conversationHistory)
-                );
+        long answerStartedAt = System.nanoTime();
+        String answer;
+        try {
+            answer = conversationHistory.isEmpty()
+                    ? llmService.generateAnswer(
+                            contextBuilder.toString(),
+                            request.getQuestion()
+                    )
+                    : llmService.generateAnswer(
+                            contextBuilder.toString(),
+                            request.getQuestion(),
+                            formatConversationHistory(conversationHistory)
+                    );
+        } finally {
+            log.info("AI answer generation completed in {} ms",
+                    Duration.ofNanos(System.nanoTime() - answerStartedAt).toMillis());
+        }
 
         return createResponse(session, answer, citations);
     }

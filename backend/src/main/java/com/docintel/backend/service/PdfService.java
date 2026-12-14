@@ -4,6 +4,7 @@ package com.docintel.backend.service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,9 +23,9 @@ import com.docintel.backend.common.exception.BadRequestException;
 import com.docintel.backend.common.exception.ConflictException;
 import com.docintel.backend.common.exception.ResourceNotFoundException;
 import com.docintel.backend.dto.AdminPdfResponse;
+import com.docintel.backend.entity.DocumentStatus;
 import com.docintel.backend.entity.PdfData;
 import com.docintel.backend.entity.PdfDocument;
-import com.docintel.backend.entity.DocumentStatus;
 import com.docintel.backend.entity.Role;
 import com.docintel.backend.entity.User;
 import com.docintel.backend.repository.PdfDataRepository;
@@ -37,7 +38,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class PdfService {
 
-    private static final long MAX_FILE_SIZE_BYTES = 20L * 1024 * 1024;
+        private static final long PROCESSING_TIMEOUT_MINUTES = 15;
 
     private static final byte[] PDF_HEADER = {
             '%', 'P', 'D', 'F', '-'
@@ -55,10 +56,6 @@ public class PdfService {
             throw new BadRequestException(
                     "The uploaded file is empty."
             );
-        }
-
-        if (file.getSize() > MAX_FILE_SIZE_BYTES) {
-            throw new BadRequestException("The uploaded file exceeds the 20 MB limit.");
         }
 
         if (!isPdf(file)) {
@@ -112,8 +109,10 @@ public class PdfService {
         return saved;
     }
 
-    @Transactional(readOnly = true)
+        @Transactional
     public List<PdfDocument> getUserDocuments() {
+
+                failTimedOutProcessingDocuments();
 
         User user = getAuthenticatedUser();
 
@@ -123,8 +122,10 @@ public class PdfService {
                 );
     }
 
-    @Transactional(readOnly = true)
+        @Transactional
     public List<AdminPdfResponse> getAllDocumentsForAdmin() {
+
+                failTimedOutProcessingDocuments();
 
         requireAdmin(getAuthenticatedUser());
 
@@ -134,11 +135,12 @@ public class PdfService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
+        @Transactional
     public PdfDocument getDocumentMetadata(
             Long documentId
     ) {
 
+        failTimedOutProcessingDocuments();
         return getAccessibleDocument(documentId);
     }
 
@@ -179,6 +181,7 @@ public class PdfService {
 
     @Transactional
     public void retry(Long documentId) {
+                failTimedOutProcessingDocuments();
         PdfDocument document = getAccessibleDocument(documentId);
         if (document.getStatus() != DocumentStatus.FAILED) {
             throw new ConflictException("Only failed documents can be retried.");
@@ -201,6 +204,12 @@ public class PdfService {
                 }
         );
     }
+
+        private void failTimedOutProcessingDocuments() {
+                pdfRepository.failTimedOutProcessingDocuments(
+                                LocalDateTime.now().minusMinutes(PROCESSING_TIMEOUT_MINUTES)
+                );
+        }
 
     private PdfDocument getAccessibleDocument(
             Long documentId

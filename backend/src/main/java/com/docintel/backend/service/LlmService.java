@@ -1,12 +1,11 @@
 package com.docintel.backend.service;
 
-import com.docintel.backend.common.exception.AiServiceException;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.concurrent.TimeoutException;
-import lombok.extern.slf4j.Slf4j;
-import jakarta.annotation.PostConstruct;
+
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.openai.OpenAiChatModel;
@@ -15,6 +14,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientResponseException;
+
+import com.docintel.backend.common.exception.AiServiceException;
+
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
 
 @Service
 @Slf4j
@@ -122,7 +127,30 @@ public class LlmService {
                 + "\n</recent_conversation>\n<latest_user_message>\n"
                 + question
                 + "\n</latest_user_message>";
-        return generateText(prompt);
+        long startedAt = System.nanoTime();
+        try {
+            String selectedProvider = provider == null
+                    ? ""
+                    : provider.trim().toUpperCase(Locale.ROOT);
+            if (GROQ.equals(selectedProvider)) {
+                validateProviderKey(GROQ);
+                try {
+                    return callProvider(
+                            GROQ,
+                            groqFallbackModel,
+                            prompt,
+                            Duration.ofSeconds(5)
+                    );
+                } catch (RuntimeException ex) {
+                    logProviderAuthenticationFailure(GROQ, ex);
+                    throw new AiServiceException("AI service failed to rewrite the search query.", ex);
+                }
+            }
+            return generateText(prompt);
+        } finally {
+            log.info("Follow-up query rewrite completed in {} ms",
+                    Duration.ofNanos(System.nanoTime() - startedAt).toMillis());
+        }
     }
 
     private String generateText(String prompt) {
@@ -215,6 +243,7 @@ public class LlmService {
         try {
             return callProvider(providerName, model, prompt);
         } catch (RuntimeException firstFailure) {
+            logProviderAuthenticationFailure(providerName, firstFailure);
             if (!isTransient(firstFailure)) {
                 throw firstFailure;
             }
@@ -222,6 +251,7 @@ public class LlmService {
             try {
                 return callProvider(providerName, model, prompt);
             } catch (RuntimeException retryFailure) {
+                logProviderAuthenticationFailure(providerName, retryFailure);
                 retryFailure.addSuppressed(firstFailure);
                 throw retryFailure;
             }
@@ -229,6 +259,15 @@ public class LlmService {
     }
 
     String callProvider(String providerName, String modelName, String prompt) {
+        return callProvider(providerName, modelName, prompt, null);
+    }
+
+    String callProvider(
+            String providerName,
+            String modelName,
+            String prompt,
+            Duration timeout
+    ) {
         String apiKey = GROQ.equals(providerName) ? groqApiKey : geminiApiKey;
         String baseUrl = GROQ.equals(providerName) ? groqBaseUrl : geminiBaseUrl;
         if (apiKey == null || apiKey.isBlank()) {
@@ -243,8 +282,13 @@ public class LlmService {
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
                 .maxRetries(0)
+                .timeout(timeout)
                 .build();
-        String answer = ChatClient.create(OpenAiChatModel.builder().options(options).build())
+        OpenAiChatModel.Builder modelBuilder = OpenAiChatModel.builder().options(options);
+        if (timeout != null) {
+            modelBuilder.httpClientBuilderCustomizer(clientBuilder -> clientBuilder.timeout(timeout));
+        }
+        String answer = ChatClient.create(modelBuilder.build())
                 .prompt()
                 .user(prompt)
                 .call()
@@ -304,5 +348,21 @@ public class LlmService {
             }
         }
         return false;
+    }
+
+    private void logProviderAuthenticationFailure(String providerName, Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            int status = -1;
+            if (cause instanceof HttpStatusCodeException httpFailure) {
+                status = httpFailure.getStatusCode().value();
+            } else if (cause instanceof RestClientResponseException responseFailure) {
+                status = responseFailure.getStatusCode().value();
+            }
+            if (status == 401 || status == 403) {
+                log.error("AI provider [{}] returned HTTP {}. Check its API key and permissions.",
+                        providerName, status);
+                return;
+            }
+        }
     }
 }
